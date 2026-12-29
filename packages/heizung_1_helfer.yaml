@@ -1,0 +1,482 @@
+# Heizungssteuerung für Home Assistant - Teil 1: Helfer
+# Lege diese Datei nach /config/packages/ (siehe README.md, Schritt 3).
+# Die Werte der Helfer (z. B. Gaspreis, Brennwert) trägst du nach dem Neustart selbst ein.
+# Bewusst KEIN "initial:" bei den Zahlen, damit gelernte Werte einen Neustart überleben.
+
+input_number:
+  abschluss_basis_tag_gas:
+    name: Abschluss Basis Tag Gas
+    min: 0
+    max: 100000
+    step: 0.0001
+    unit_of_measurement: EUR
+    mode: slider
+  abschluss_basis_tag_wp_mit_pv:
+    name: Abschluss Basis Tag WP mit PV
+    min: 0
+    max: 100000
+    step: 0.0001
+    unit_of_measurement: EUR
+    mode: slider
+  abschluss_basis_tag_wp_ohne_pv:
+    name: Abschluss Basis Tag WP ohne PV
+    min: 0
+    max: 100000
+    step: 0.0001
+    unit_of_measurement: EUR
+    mode: slider
+  gas_brennwert:
+    name: Gas Brennwert
+    icon: mdi:fire
+    min: 5
+    max: 35
+    step: 0.01
+    unit_of_measurement: kWh/m³
+    mode: box
+  gas_zustandszahl:
+    name: Gas Zustandszahl
+    icon: mdi:gauge
+    min: 0.8
+    max: 1.1
+    step: 0.0001
+    mode: box
+  gaspreis:
+    name: Gaspreis
+    icon: mdi:gas-cylinder
+    min: 5
+    max: 30
+    step: 0.01
+    unit_of_measurement: ct/kWh
+    mode: box
+  gastank_ablesung_prozent:
+    name: Gastank Ablesung Prozent
+    icon: mdi:gauge
+    min: 0
+    max: 100
+    step: 0.5
+    unit_of_measurement: '%'
+    mode: box
+  gastank_ablesung_zahlerstand:
+    name: Gastank Ablesung Zählerstand
+    icon: mdi:counter
+    min: 0
+    max: 1000000
+    step: 0.01
+    unit_of_measurement: m³
+    mode: box
+  gastank_fullgrenze:
+    name: Gastank Füllgrenze
+    icon: mdi:propane-tank
+    min: 70
+    max: 95
+    step: 1
+    unit_of_measurement: '%'
+    mode: box
+  gastank_m3_je_liter:
+    name: Gastank m3 je Liter
+    min: 0.2
+    max: 0.3
+    step: 0.0001
+    unit_of_measurement: m³/L
+    mode: box
+  heizkurve_auslegung:
+    name: Heizkurve Auslegung
+    icon: mdi:chart-bell-curve-cumulative
+    min: 35
+    max: 55
+    step: 0.5
+    unit_of_measurement: °C
+    mode: box
+  heizkurve_fusspunkt:
+    name: Heizkurve Fußpunkt
+    icon: mdi:chart-bell-curve-cumulative
+    min: 25
+    max: 42
+    step: 0.5
+    unit_of_measurement: °C
+    mode: box
+  heizlast_je_kelvin:
+    name: Heizlast je Kelvin
+    max: 8
+    min: 1
+    mode: box
+    step: 0.05
+    unit_of_measurement: kWh/K
+  heizlast_summe_x:
+    name: Heizlast Summe X
+    min: -1000000000
+    max: 1000000000
+    step: 0.0001
+    mode: box
+  heizlast_summe_xx:
+    name: Heizlast Summe XX
+    min: -1000000000
+    max: 1000000000
+    step: 0.0001
+    mode: box
+  heizlast_summe_xy:
+    name: Heizlast Summe XY
+    min: -1000000000
+    max: 1000000000
+    step: 0.0001
+    mode: box
+  heizlast_summe_y:
+    name: Heizlast Summe Y
+    min: -1000000000
+    max: 1000000000
+    step: 0.0001
+    mode: box
+  heizlast_summe_yy:
+    name: Heizlast Summe YY
+    min: -1000000000
+    max: 1000000000
+    step: 0.0001
+    mode: box
+  heizlast_tage:
+    name: Heizlast Tage
+    min: 0
+    max: 100000
+    step: 1
+    mode: box
+  heizung_absenktemperatur:
+    name: Heizung Absenktemperatur
+    max: 20
+    min: 15
+    mode: box
+    step: 0.5
+    unit_of_measurement: °C
+  heizung_solltemperatur:
+    name: Heizung Solltemperatur
+    icon: mdi:thermometer
+    min: 16
+    max: 24
+    step: 0.5
+    unit_of_measurement: °C
+    mode: box
+  heizzyklen_zahlerstand_therme:
+    name: Heizzyklen Zählerstand Therme
+    icon: mdi:counter
+    min: 0
+    max: 10000000
+    step: 1
+    mode: box
+  strompreis:
+    name: Strompreis
+    icon: mdi:flash
+    min: 5
+    max: 60
+    step: 0.1
+    unit_of_measurement: ct/kWh
+    mode: box
+  taktschutz_antipendelzeit:
+    name: Taktschutz Antipendelzeit
+    icon: mdi:timer-sand
+    min: 15
+    max: 60
+    step: 5
+    unit_of_measurement: min
+    mode: box
+  taktschutz_ausschaltdifferenz:
+    name: Taktschutz Ausschaltdifferenz
+    icon: mdi:arrow-expand-vertical
+    min: 4
+    max: 10
+    step: 1
+    unit_of_measurement: K
+    mode: box
+  taktschutz_laufzeit_basis:
+    name: Taktschutz Laufzeit Basis
+    min: 0
+    max: 100000000
+    step: 1
+    unit_of_measurement: min
+    mode: box
+  taktschutz_laufzeit_je_start:
+    name: Taktschutz Laufzeit je Start
+    min: 0
+    max: 10000
+    step: 0.1
+    unit_of_measurement: min
+    mode: box
+  taktschutz_pumpe_max:
+    name: Taktschutz Pumpe max
+    icon: mdi:pump
+    min: 50
+    max: 100
+    step: 5
+    unit_of_measurement: '%'
+    mode: box
+  taktschutz_starts_basis:
+    name: Taktschutz Starts Basis
+    min: 0
+    max: 10000000
+    step: 1
+    mode: box
+  therme_heizleistung_max:
+    name: Therme Heizleistung max
+    icon: mdi:fire
+    min: 8
+    max: 24
+    step: 1
+    unit_of_measurement: kW
+    mode: box
+  warmwasser_warme_tagesmittel:
+    name: Warmwasser Wärme Tagesmittel
+    min: 0
+    max: 100
+    step: 0.001
+    unit_of_measurement: kWh
+    mode: box
+  wetterprognose_bewolkung_6h:
+    name: Wetterprognose Bewölkung 6h
+    icon: mdi:weather-cloudy
+    min: 0
+    max: 100
+    step: 1
+    unit_of_measurement: '%'
+    mode: box
+  wetterprognose_niederschlag_6h:
+    name: Wetterprognose Niederschlag 6h
+    icon: mdi:weather-rainy
+    min: 0
+    max: 500
+    step: 0.1
+    unit_of_measurement: mm
+    mode: box
+  wetterprognose_temperatur_6h:
+    name: Wetterprognose Temperatur 6h
+    icon: mdi:thermometer-chevron-down
+    min: -40
+    max: 50
+    step: 0.1
+    unit_of_measurement: °C
+    mode: box
+  wetterprognose_wind_6h:
+    name: Wetterprognose Wind 6h
+    icon: mdi:weather-windy
+    min: 0
+    max: 250
+    step: 0.1
+    unit_of_measurement: km/h
+    mode: box
+  wp_sim_gaszahler_gebucht:
+    name: WP-Sim Gaszähler gebucht
+    icon: mdi:counter
+    min: 0
+    max: 1000000
+    step: 0.001
+    unit_of_measurement: m³
+    mode: box
+  wp_sim_heizung_gas_ct:
+    name: WP Sim Heizung Gas ct
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: ct
+    mode: box
+  wp_sim_heizung_gas_kwh:
+    name: WP Sim Heizung Gas kWh
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: kWh
+    mode: box
+  wp_sim_heizung_strom_ct_mit_pv:
+    name: WP Sim Heizung Strom ct mit PV
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: ct
+    mode: box
+  wp_sim_heizung_strom_ct_ohne_pv:
+    name: WP Sim Heizung Strom ct ohne PV
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: ct
+    mode: box
+  wp_sim_heizung_strom_kwh:
+    name: WP Sim Heizung Strom kWh
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: kWh
+    mode: box
+  wp_sim_heizung_warme_kwh:
+    name: WP Sim Heizung Wärme kWh
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: kWh
+    mode: box
+  wp_sim_warmwasser_gas_ct:
+    name: WP Sim Warmwasser Gas ct
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: ct
+    mode: box
+  wp_sim_warmwasser_gas_kwh:
+    name: WP Sim Warmwasser Gas kWh
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: kWh
+    mode: box
+  wp_sim_warmwasser_strom_ct_mit_pv:
+    name: WP Sim Warmwasser Strom ct mit PV
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: ct
+    mode: box
+  wp_sim_warmwasser_strom_ct_ohne_pv:
+    name: WP Sim Warmwasser Strom ct ohne PV
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: ct
+    mode: box
+  wp_sim_warmwasser_strom_kwh:
+    name: WP Sim Warmwasser Strom kWh
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: kWh
+    mode: box
+  wp_sim_warmwasser_warme_kwh:
+    name: WP Sim Warmwasser Wärme kWh
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: kWh
+    mode: box
+  wp_sim_zahler_einspeisung:
+    name: WP Sim Zähler Einspeisung
+    min: 0
+    max: 10000000
+    step: 0.0001
+    unit_of_measurement: kWh
+    mode: box
+  wp_sim_zahler_heizung:
+    name: WP Sim Zähler Heizung
+    min: 0
+    max: 10000000
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+  wp_sim_zahler_warmwasser:
+    name: WP Sim Zähler Warmwasser
+    min: 0
+    max: 10000000
+    step: 0.01
+    unit_of_measurement: kWh
+    mode: box
+  gastank_volumen:
+    name: Gastank Volumen
+    icon: mdi:propane-tank
+    min: 500
+    max: 10000
+    step: 10
+    unit_of_measurement: L
+    mode: box
+  therme_nennleistung:
+    name: Therme Nennleistung
+    icon: mdi:fire
+    min: 5
+    max: 60
+    step: 1
+    unit_of_measurement: kW
+    mode: box
+  heizlast_normaussentemperatur_c:
+    name: Heizlast Normaußentemperatur
+    icon: mdi:thermometer-low
+    min: -30
+    max: 0
+    step: 1
+    unit_of_measurement: °C
+    mode: box
+  brennerstarts_ww_basis:
+    name: Brennerstarts Warmwasser Basis
+    icon: mdi:counter
+    min: 0
+    max: 100000000
+    step: 1
+    mode: box
+input_boolean:
+  heizautomatik:
+    name: Heizautomatik
+    icon: mdi:fire-circle
+  gaszahler_nachbuchung_heute:
+    name: Gaszähler Nachbuchung heute
+    icon: mdi:counter
+  heizung_absenkung_manuell:
+    name: Heizung Absenkung manuell
+  heizung_nachtabsenkung_aktiv:
+    name: Heizung Nachtabsenkung aktiv
+  heizung_nachtabsenkung_automatik:
+    name: Heizung Nachtabsenkung Automatik
+input_datetime:
+  abrechnung_start_gas:
+    name: Abrechnung Start Gas
+    icon: mdi:calendar-start
+    has_date: true
+    has_time: true
+  gastank_prognose_20_marke:
+    name: Gastank Prognose 20%-Marke
+    has_date: true
+    has_time: false
+  gastank_letzte_fullung:
+    name: Gastank letzte Füllung
+    has_date: true
+    has_time: false
+  heizung_nachtabsenkung_beginn:
+    name: Heizung Nachtabsenkung Beginn
+    has_date: false
+    has_time: true
+  heizung_nachtabsenkung_ende:
+    name: Heizung Nachtabsenkung Ende
+    has_date: false
+    has_time: true
+  heizzyklen_letzte_meldung_therme:
+    name: Heizzyklen letzte Meldung Therme
+    icon: mdi:heart-pulse
+    has_date: true
+    has_time: true
+  heizzyklen_letzter_zyklus:
+    name: Heizzyklen letzter Zyklus
+    icon: mdi:fire-alert
+    has_date: true
+    has_time: true
+input_text:
+  heizkurve_lernprotokoll:
+    name: Heizkurve Lernprotokoll
+    icon: mdi:school
+    max: 255
+  taktschutz_protokoll:
+    name: Taktschutz Protokoll
+    max: 255
+counter:
+  heizzyklen_seit_start:
+    name: Heizzyklen seit Start
+    icon: mdi:fire-circle
+    initial: 0
+    minimum: 0
+    step: 1
+    restore: true
+utility_meter:
+  gasleser_gas_heute:
+    source: sensor.gasleser_total_gas_consumption
+    cycle: daily
+  heizwarme_heizung_heute:
+    source: sensor.heizwarme_heizung
+    cycle: daily
+  heizwarme_warmwasser_heute:
+    source: sensor.heizwarme_warmwasser
+    cycle: daily
+  ems_esp_boiler_brennerstarts_heizung_heute:
+    source: sensor.brennerstarts_heizung_seit_start
+    cycle: daily
+  ems_esp_boiler_brennerstarts_warmwasser_heute:
+    source: sensor.brennerstarts_warmwasser_seit_start
+    cycle: daily

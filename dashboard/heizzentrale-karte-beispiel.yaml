@@ -1,0 +1,92 @@
+# Beispiel für die Karten-Konfiguration (Dashboard -> Karte hinzufügen -> Manuell)
+# Alle Werte hier sind die Standardwerte der Karte. Du musst nur die Zeilen ändern,
+# die bei dir anders heißen. Nicht benötigte Zeilen darfst du löschen.
+# "rooms" ist die Liste deiner Heizkörper (Name, Temperatursensor, Typ, Faktor, Thermostat).
+type: custom:heizzentrale-card
+flow: sensor.boiler_current_flow_temperature
+ret: sensor.heizung_rucklauf_temperatur_heizungs_rucklauf
+burner: sensor.boiler_burner_current_power
+gas: binary_sensor.boiler_gas
+pump: binary_sensor.boiler_heating_pump
+pump_mod: sensor.boiler_heating_pump_modulation
+heating: binary_sensor.boiler_heating_active
+tapwater: binary_sensor.boiler_tapwater_active
+valve_ww: binary_sensor.boiler_dhw_3_way_valve_active
+dhw_charging: binary_sensor.boiler_dhw_charging
+tap_flow: sensor.boiler_dhw_current_tap_water_flow
+circulation: switch.boiler_dhw_circulation_active
+tank: sensor.boiler_dhw_current_intern_temperature
+tank_set: number.thermostat_dhw_set_temperature
+outside: sensor.boiler_outside_temperature
+outside_damped: sensor.thermostat_damped_outdoor_temperature
+outside_mean: sensor.ems_esp_boiler_aussentemperatur_tagesmittel
+starts_heat: sensor.ems_esp_boiler_brennerstarts_heizung_heute
+starts_ww: sensor.ems_esp_boiler_brennerstarts_warmwasser_heute
+master: input_boolean.heizautomatik
+setpoint: climate.thermostat_hc1
+room: sensor.thermostat_hc1_current_room_temperature
+rc_mode: select.thermostat_hc1_operating_mode
+lower: input_boolean.heizung_absenkung_manuell
+dhw_charge: switch.thermostat_dhw_charge
+heat_today: sensor.heizwarme_heizung_heute
+ww_today: sensor.heizwarme_warmwasser_heute
+gas_total: sensor.gaszahler_stand
+gas_today: sensor.gasleser_gas_heute
+gas_flow: sensor.gasleser_realtime_gas_flow
+gas_price: sensor.gaspreis_pro_m3
+gas_hs: input_number.gas_brennwert
+gas_z: input_number.gas_zustandszahl
+m3_per_l: input_number.gastank_m3_je_liter
+tank_l: sensor.gastank_inhalt
+tank_pct: sensor.gastank_fullstand
+tank_prog: input_datetime.gastank_prognose_20_marke
+gas_cost_total: sensor.gas_kosten_gesamt
+gas_base_day: input_number.abschluss_basis_tag_gas
+wp_cost_pv: sensor.warmepumpe_kosten_mit_pv_gesamt
+wp_cost_nopv: sensor.warmepumpe_kosten_ohne_pv_gesamt
+wp_base_pv: input_number.abschluss_basis_tag_wp_mit_pv
+wp_base_nopv: input_number.abschluss_basis_tag_wp_ohne_pv
+wp_cop: sensor.warmepumpe_cop_heizung
+wp_cop_ww: sensor.warmepumpe_cop_warmwasser
+el_price: input_number.strompreis
+boiler_kw: 24
+since: input_datetime.abrechnung_start_gas
+wp_start: '2026-10-06 00:00:00'
+wp_invest: 7000
+rooms:
+- name: Küche
+  entity: sensor.humidity_kuche_temperature
+  type: '22'
+  factor: 0.7
+  climate: climate.thermostat_kuche_typ_22
+- name: Keller
+  entity: sensor.humidity_keller_temperature
+  type: '22'
+  factor: 0.7
+  climate: climate.thermostat_keller_typ_22
+- name: Bad
+  entity: sensor.humidity_badezimmer_temperature
+  type: '22'
+  factor: 0.7
+  climate: climate.thermostat_badezimmer_typ_22
+- name: Wohnzimmer
+  entity: sensor.thermostat_hc1_current_room_temperature
+  type: '33'
+  factor: 0.95
+  climate: climate.thermostat_wohnzimmer_typ_33
+- name: Arbeitszimmer
+  entity: sensor.humidity_arbeitszimmer_temperature
+  type: '33'
+  factor: 0.8
+  climate: climate.thermostat_arbeitszimmer_typ_33
+- name: Schlafzimmer
+  entity: sensor.humidity_schlafzimmer_temperature
+  type: '33'
+  factor: 0.92
+  climate: climate.thermostat_schlafzimmer_typ_33
+- name: Schlafzimmer
+  entity: sensor.humidity_schlafzimmer_temperature
+  type: '22'
+  factor: 0.92
+  hide: true
+  climate: climate.thermostat_schlafzimmer_typ_22

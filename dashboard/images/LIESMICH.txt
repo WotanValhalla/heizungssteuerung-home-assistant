@@ -1,0 +1,7 @@
+Hier liegen die 8 Bilder der Heizungsverwaltungs-Karte (ohne Marken und Logos):
+
+tank.webp, clean.webp, atlas.webp, mask.webp, wv.webp, meter.webp, boiler.webp
+flame.gif (Flammen-Animation, optional)
+
+Den ganzen Ordner nach /config/www/heizungsverwaltung/ kopieren.
+Eigene Bilder kannst du verwenden, wenn sie die gleiche Pixelgroesse haben.

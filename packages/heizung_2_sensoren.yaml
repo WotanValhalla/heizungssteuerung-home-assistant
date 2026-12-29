@@ -1,0 +1,286 @@
+# Heizungssteuerung für Home Assistant - Teil 2: Sensoren
+# Rechensensoren (Heizkurve, Gaskosten, Gastank, Wärmepumpen-Simulation, Heizlast).
+# Lege diese Datei nach /config/packages/ (siehe README.md).
+# Eigene Entitäten eintragen: Suchen und Ersetzen laut docs/ENTITAETEN.md.
+
+template:
+- sensor:
+  - name: Wärmepreis Gas
+    unique_id: heizpaket_warmepreis_gas
+    state: '{{ (states(''input_number.gaspreis'')|float(13.76) / 0.95)|round(2) }}'
+    unit_of_measurement: ct/kWh
+    state_class: measurement
+  - name: Heizkurve Vorlauf Soll
+    unique_id: heizpaket_heizkurve_vorlauf_soll
+    state: '{% set t = states(''sensor.heizkurve_aussentemperatur_wetterbereinigt'')|float(states(''sensor.boiler_outside_temperature'')|float(5)) %}{% set f = states(''input_number.heizkurve_fusspunkt'')|float(35) %}{% set a = states(''input_number.heizkurve_auslegung'')|float(45) %}{% set tmin = states(''number.thermostat_minimal_external_temperature'')|float(-10) %}{% set mx = states(''number.thermostat_hc1_max_flow_temperature'')|float(50) %}{{ ([f, [mx, f + (a - f) * (20 - t) / (20 - tmin)]|min]|max)|round(1) }}'
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+  - name: Heizung Spreizung
+    unique_id: heizpaket_heizung_spreizung
+    state: '{{ (states(''sensor.boiler_current_flow_temperature'')|float(0) - states(''sensor.heizung_rucklauf_temperatur_heizungs_rucklauf'')|float(0))|round(1) }}'
+    unit_of_measurement: K
+    state_class: measurement
+    availability: '{{ has_value(''sensor.boiler_current_flow_temperature'') and has_value(''sensor.heizung_rucklauf_temperatur_heizungs_rucklauf'') }}'
+  - name: Gaszähler Stand
+    unique_id: heizpaket_gaszahler_stand
+    state: '{{ states(''sensor.gasleser_total_gas_consumption'')|float(0)|round(2) }}'
+    unit_of_measurement: m³
+    device_class: gas
+    state_class: total_increasing
+    availability: '{{ has_value(''sensor.gasleser_total_gas_consumption'') and states(''sensor.gasleser_total_gas_consumption'')|float(0) > 0 }}'
+  - name: Gas Heizung Verbrauch
+    unique_id: heizpaket_gas_heizung_verbrauch
+    state: '{{ states(''input_number.wp_sim_heizung_gas_kwh'')|float(0)|round(4) }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: total_increasing
+  - name: Gas Warmwasser Verbrauch
+    unique_id: heizpaket_gas_warmwasser_verbrauch
+    state: '{{ states(''input_number.wp_sim_warmwasser_gas_kwh'')|float(0)|round(4) }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: total_increasing
+  - name: Gas Heizung Kosten
+    unique_id: heizpaket_gas_heizung_kosten
+    state: '{{ (states(''input_number.wp_sim_heizung_gas_ct'')|float(0) / 100)|round(4) }}'
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: Gas Warmwasser Kosten
+    unique_id: heizpaket_gas_warmwasser_kosten
+    state: '{{ (states(''input_number.wp_sim_warmwasser_gas_ct'')|float(0) / 100)|round(4) }}'
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: Wärmepumpe Heizung Strom
+    unique_id: heizpaket_warmepumpe_heizung_strom
+    state: '{{ states(''input_number.wp_sim_heizung_strom_kwh'')|float(0)|round(4) }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: total_increasing
+  - name: Wärmepumpe Warmwasser Strom
+    unique_id: heizpaket_warmepumpe_warmwasser_strom
+    state: '{{ states(''input_number.wp_sim_warmwasser_strom_kwh'')|float(0)|round(4) }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: total_increasing
+  - name: Wärmepumpe Heizung Kosten ohne PV
+    unique_id: heizpaket_warmepumpe_heizung_kosten_ohne_pv
+    state: '{{ (states(''input_number.wp_sim_heizung_strom_ct_ohne_pv'')|float(0) / 100)|round(4) }}'
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: Wärmepumpe Heizung Kosten mit PV
+    unique_id: heizpaket_warmepumpe_heizung_kosten_mit_pv
+    state: '{{ (states(''input_number.wp_sim_heizung_strom_ct_mit_pv'')|float(0) / 100)|round(4) }}'
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: Wärmepumpe Warmwasser Kosten ohne PV
+    unique_id: heizpaket_warmepumpe_warmwasser_kosten_ohne_pv
+    state: '{{ (states(''input_number.wp_sim_warmwasser_strom_ct_ohne_pv'')|float(0) / 100)|round(4) }}'
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: Wärmepumpe Warmwasser Kosten mit PV
+    unique_id: heizpaket_warmepumpe_warmwasser_kosten_mit_pv
+    state: '{{ (states(''input_number.wp_sim_warmwasser_strom_ct_mit_pv'')|float(0) / 100)|round(4) }}'
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: Heizwärme Heizung
+    unique_id: heizpaket_heizwarme_heizung
+    state: '{{ states(''input_number.wp_sim_heizung_warme_kwh'')|float(0)|round(4) }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: total_increasing
+  - name: Heizwärme Warmwasser
+    unique_id: heizpaket_heizwarme_warmwasser
+    state: '{{ states(''input_number.wp_sim_warmwasser_warme_kwh'')|float(0)|round(4) }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: total_increasing
+  - name: Gastank Inhalt
+    unique_id: heizpaket_gastank_inhalt
+    state: '{% set v = states(''input_number.gastank_volumen'')|float(2700) %}{% set p = states(''input_number.gastank_ablesung_prozent'')|float(0) %}{% set z0 = states(''input_number.gastank_ablesung_zahlerstand'')|float(0) %}{% set z = states(''sensor.gasleser_total_gas_consumption'')|float(0) %}{% set f = states(''input_number.gastank_m3_je_liter'')|float(0.2535) %}{{ [0, v * p / 100 - (z - z0) / f]|max|round(0) }}'
+    unit_of_measurement: L
+    device_class: volume_storage
+    state_class: measurement
+    availability: '{{ states(''input_number.gastank_ablesung_prozent'')|float(0) > 0 and states(''input_number.gastank_ablesung_zahlerstand'')|float(0) > 0 and states(''sensor.gasleser_total_gas_consumption'')|float(0) > 0 }}'
+  - name: Gastank Füllstand
+    unique_id: heizpaket_gastank_fullstand
+    state: '{{ (states(''sensor.gastank_inhalt'')|float(0) / states(''input_number.gastank_volumen'')|float(2700) * 100)|round(1) }}'
+    unit_of_measurement: '%'
+    state_class: measurement
+    availability: '{{ has_value(''sensor.gastank_inhalt'') }}'
+  - name: Heizlast Normaußentemperatur
+    unique_id: heizpaket_heizlast_normaussentemperatur
+    state: '{% set n = states(''input_number.heizlast_tage'')|float(0) %}{% set sx = states(''input_number.heizlast_summe_x'')|float(0) %}{% set sy = states(''input_number.heizlast_summe_y'')|float(0) %}{% set sxy = states(''input_number.heizlast_summe_xy'')|float(0) %}{% set sxx = states(''input_number.heizlast_summe_xx'')|float(0) %}{% set b = (n * sxy - sx * sy) / (n * sxx - sx * sx) %}{% set a = (sy - b * sx) / n %}{% set tn = states(''input_number.heizlast_normaussentemperatur_c'')|float(-14) %}{{ ((a + b * tn) / 24)|round(2) }}'
+    unit_of_measurement: kW
+    device_class: power
+    state_class: measurement
+    availability: '{% set n = states(''input_number.heizlast_tage'')|float(0) %}{% set sx = states(''input_number.heizlast_summe_x'')|float(0) %}{% set sy = states(''input_number.heizlast_summe_y'')|float(0) %}{% set sxy = states(''input_number.heizlast_summe_xy'')|float(0) %}{% set sxx = states(''input_number.heizlast_summe_xx'')|float(0) %}{% set d = n * sxx - sx * sx %}{{ n >= 7 and d > 0 and (n * sxy - sx * sy) < 0 }}'
+  - name: Heizgrenztemperatur
+    unique_id: heizpaket_heizgrenztemperatur
+    state: '{% set n = states(''input_number.heizlast_tage'')|float(0) %}{% set sx = states(''input_number.heizlast_summe_x'')|float(0) %}{% set sy = states(''input_number.heizlast_summe_y'')|float(0) %}{% set sxy = states(''input_number.heizlast_summe_xy'')|float(0) %}{% set sxx = states(''input_number.heizlast_summe_xx'')|float(0) %}{% set b = (n * sxy - sx * sy) / (n * sxx - sx * sx) %}{% set a = (sy - b * sx) / n %}{{ (-a / b)|round(1) }}'
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+    availability: '{% set n = states(''input_number.heizlast_tage'')|float(0) %}{% set sx = states(''input_number.heizlast_summe_x'')|float(0) %}{% set sy = states(''input_number.heizlast_summe_y'')|float(0) %}{% set sxy = states(''input_number.heizlast_summe_xy'')|float(0) %}{% set sxx = states(''input_number.heizlast_summe_xx'')|float(0) %}{% set d = n * sxx - sx * sx %}{{ n >= 7 and d > 0 and (n * sxy - sx * sy) < 0 }}'
+  - name: Heizlast Bestimmtheit
+    unique_id: heizpaket_heizlast_bestimmtheit
+    state: '{% set n = states(''input_number.heizlast_tage'')|float(0) %}{% set sx = states(''input_number.heizlast_summe_x'')|float(0) %}{% set sy = states(''input_number.heizlast_summe_y'')|float(0) %}{% set sxy = states(''input_number.heizlast_summe_xy'')|float(0) %}{% set sxx = states(''input_number.heizlast_summe_xx'')|float(0) %}{% set syy = states(''input_number.heizlast_summe_yy'')|float(0) %}{% set c = n * sxy - sx * sy %}{{ (c * c / ((n * sxx - sx * sx) * (n * syy - sy * sy)) * 100)|round(0) }}'
+    unit_of_measurement: '%'
+    state_class: measurement
+    availability: '{% set n = states(''input_number.heizlast_tage'')|float(0) %}{% set sx = states(''input_number.heizlast_summe_x'')|float(0) %}{% set sy = states(''input_number.heizlast_summe_y'')|float(0) %}{% set sxx = states(''input_number.heizlast_summe_xx'')|float(0) %}{% set syy = states(''input_number.heizlast_summe_yy'')|float(0) %}{{ n >= 3 and (n * sxx - sx * sx) > 0 and (n * syy - sy * sy) > 0 }}'
+  - name: Empfohlene Wärmepumpenleistung
+    unique_id: heizpaket_empfohlene_warmepumpenleistung
+    state: '{% set h = states(''sensor.heizlast_normaussentemperatur'')|float(0) %}{% set w = states(''input_number.warmwasser_warme_tagesmittel'')|float(0) / 24 %}{{ ((((h + w) * 10)|round(0, ''ceil'')) / 10)|round(1) }}'
+    unit_of_measurement: kW
+    device_class: power
+    state_class: measurement
+    availability: '{{ has_value(''sensor.heizlast_normaussentemperatur'') }}'
+  - name: Wärmepumpe JAZ Simulation
+    unique_id: heizpaket_warmepumpe_jaz_simulation
+    state: '{% set q = states(''input_number.wp_sim_heizung_warme_kwh'')|float(0) + states(''input_number.wp_sim_warmwasser_warme_kwh'')|float(0) %}{% set e = states(''input_number.wp_sim_heizung_strom_kwh'')|float(0) + states(''input_number.wp_sim_warmwasser_strom_kwh'')|float(0) %}{{ (q / e)|round(2) }}'
+    state_class: measurement
+    availability: '{{ (states(''input_number.wp_sim_heizung_strom_kwh'')|float(0) + states(''input_number.wp_sim_warmwasser_strom_kwh'')|float(0)) > 0 }}'
+  - name: Gas Verbrauch gesamt
+    unique_id: heizpaket_gas_verbrauch_gesamt
+    state: '{{ (states(''input_number.wp_sim_heizung_gas_kwh'')|float(0) + states(''input_number.wp_sim_warmwasser_gas_kwh'')|float(0))|round(4) }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: total_increasing
+  - name: Gas Kosten gesamt
+    unique_id: heizpaket_gas_kosten_gesamt
+    state: '{{ ((states(''input_number.wp_sim_heizung_gas_ct'')|float(0) + states(''input_number.wp_sim_warmwasser_gas_ct'')|float(0)) / 100)|round(4) }}'
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: Wärmepumpe Strom gesamt
+    unique_id: heizpaket_warmepumpe_strom_gesamt
+    state: '{{ (states(''input_number.wp_sim_heizung_strom_kwh'')|float(0) + states(''input_number.wp_sim_warmwasser_strom_kwh'')|float(0))|round(4) }}'
+    unit_of_measurement: kWh
+    device_class: energy
+    state_class: total_increasing
+  - name: Wärmepumpe Kosten ohne PV gesamt
+    unique_id: heizpaket_warmepumpe_kosten_ohne_pv_gesamt
+    state: '{{ ((states(''input_number.wp_sim_heizung_strom_ct_ohne_pv'')|float(0) + states(''input_number.wp_sim_warmwasser_strom_ct_ohne_pv'')|float(0)) / 100)|round(4) }}'
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: Wärmepumpe Kosten mit PV gesamt
+    unique_id: heizpaket_warmepumpe_kosten_mit_pv_gesamt
+    state: '{{ ((states(''input_number.wp_sim_heizung_strom_ct_mit_pv'')|float(0) + states(''input_number.wp_sim_warmwasser_strom_ct_mit_pv'')|float(0)) / 100)|round(4) }}'
+    unit_of_measurement: EUR
+    device_class: monetary
+    state_class: total
+  - name: Brennerstarts Heizung seit Start
+    unique_id: heizpaket_brennerstarts_heizung_seit_start
+    state: '{{ states(''counter.heizzyklen_seit_start'') | int(0) }}'
+    state_class: total_increasing
+    availability: '{{ has_value(''counter.heizzyklen_seit_start'') }}'
+  - name: Brennerstarts Warmwasser seit Start
+    unique_id: heizpaket_brennerstarts_warmwasser_seit_start
+    state: '{{ [0, states(''sensor.boiler_dhw_starts'')|int(0) - states(''input_number.brennerstarts_ww_basis'')|int(0)]|max }}'
+    state_class: total_increasing
+    availability: '{{ has_value(''sensor.boiler_dhw_starts'') }}'
+  - name: Wärmepumpe COP Heizung
+    unique_id: heizpaket_warmepumpe_cop_heizung
+    state: '{% set to = states(''sensor.boiler_outside_temperature'')|float(5) %}{% set tf = [30, states(''sensor.heizkurve_vorlauf_soll'')|float(40)]|max %}{% set abt = 0.9 if -7 <= to < 5 else 1 %}{{ (([[0.45 * (tf + 3 + 273.15) / ((tf + 3) - (to - 5)), 1.5]|max, 6]|min) * abt)|round(2) }}'
+    state_class: measurement
+  - name: Wärmepumpe COP Warmwasser
+    unique_id: heizpaket_warmepumpe_cop_warmwasser
+    state: '{% set to = states(''sensor.boiler_outside_temperature'')|float(5) %}{% set tf = [55, states(''number.thermostat_dhw_set_temperature'')|float(55)]|min %}{% set abt = 0.9 if -7 <= to < 5 else 1 %}{{ (([[0.45 * (tf + 3 + 273.15) / ((tf + 3) - (to - 5)), 1.5]|max, 6]|min) * abt)|round(2) }}'
+    state_class: measurement
+  - name: Gastank nachfüllbar
+    unique_id: heizpaket_gastank_nachfullbar
+    state: '{% set v = states(''input_number.gastank_volumen'')|float(2700) %}{% set grenze = states(''input_number.gastank_fullgrenze'')|float(85) %}{% set l = states(''sensor.gastank_inhalt'')|float(-1) %}{{ ([0, v * grenze / 100 - l]|max)|round(0) if l >= 0 else none }}'
+    unit_of_measurement: L
+    device_class: volume_storage
+    state_class: measurement
+  - name: Heizkurve Außentemperatur wetterbereinigt
+    unique_id: heizpaket_heizkurve_aussentemperatur_wetterbereinigt
+    state: '{% set tm = states(''sensor.boiler_outside_temperature'')|float(none) %}{% set tw = state_attr(''weather.forecast_home'',''temperature'')|float(none) %}{% set tp = states(''input_number.wetterprognose_temperatur_6h'')|float(none) %}{% set takt = ([tm, tw + 4]|min) if (tm is not none and tw is not none) else (tm if tm is not none else tw) %}{% set trend = ([[(tp - tw) * 0.4, -3]|max, 3]|min) if (tp is not none and tw is not none) else 0 %}{% set wind = [state_attr(''weather.forecast_home'',''wind_speed'')|float(0), states(''input_number.wetterprognose_wind_6h'')|float(0)]|max %}{% set windk = -([[(wind - 10) * 0.08, 0]|max, 2.5]|min) %}{% set el = state_attr(''sun.sun'',''elevation'')|float(0) %}{% set wolken = state_attr(''weather.forecast_home'',''cloud_coverage'')|float(100) %}{% set sonnek = ([2, ([0, sin(el * pi / 180)]|max) * (1 - wolken / 100) * 2.5]|min) if el > 0 else 0 %}{% set w = states(''weather.forecast_home'') %}{% set regenk = -1 if w in [''snowy'',''snowy-rainy'',''hail''] else (-0.5 if (w in [''rainy'',''pouring'',''lightning-rainy''] or states(''input_number.wetterprognose_niederschlag_6h'')|float(0) > 1) else 0) %}{{ (takt + trend + windk + sonnek + regenk)|round(1) }}'
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+    availability: '{{ has_value(''sensor.boiler_outside_temperature'') or state_attr(''weather.forecast_home'',''temperature'') is number }}'
+  - name: Heizung Wetter-Vorsteuerung
+    unique_id: heizpaket_heizung_wetter_vorsteuerung
+    state: '{% set tm = states(''sensor.boiler_outside_temperature'')|float(0) %}{% set te = states(''sensor.heizkurve_aussentemperatur_wetterbereinigt'')|float(tm) %}{{ ([[ (tm - te)|round(0)|int, -3]|max, 3]|min) }}'
+    unit_of_measurement: K
+    state_class: measurement
+    availability: '{{ has_value(''sensor.boiler_outside_temperature'') and has_value(''sensor.heizkurve_aussentemperatur_wetterbereinigt'') }}'
+  - name: Therme Leistung aktuell
+    unique_id: heizpaket_therme_leistung_aktuell
+    state: '{{ (states(''sensor.boiler_burner_current_power'')|float(0) * states(''input_number.therme_nennleistung'')|float(24) / 100)|round(1) }}'
+    unit_of_measurement: kW
+    device_class: power
+    state_class: measurement
+    availability: '{{ has_value(''sensor.boiler_burner_current_power'') }}'
+  - name: Heizkurve Fußpunkt Verlauf
+    unique_id: heizpaket_heizkurve_fusspunkt_verlauf
+    state: '{{ states(''input_number.heizkurve_fusspunkt'') | float(none) }}'
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+    availability: '{{ states(''input_number.heizkurve_fusspunkt'') | is_number }}'
+  - name: Heizkurve Auslegung Verlauf
+    unique_id: heizpaket_heizkurve_auslegung_verlauf
+    state: '{{ states(''input_number.heizkurve_auslegung'') | float(none) }}'
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+    availability: '{{ states(''input_number.heizkurve_auslegung'') | is_number }}'
+  - name: Heizung Solltemperatur Verlauf
+    unique_id: heizpaket_heizung_solltemperatur_verlauf
+    state: '{{ states(''input_number.heizung_solltemperatur'') | float(none) }}'
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+    availability: '{{ states(''input_number.heizung_solltemperatur'') | is_number }}'
+  - name: Gaspreis pro m³
+    unique_id: heizpaket_gaspreis_pro_m3
+    state: '{{ (states(''input_number.gaspreis'')|float(0) / 100 * states(''input_number.gas_brennwert'')|float(0) * states(''input_number.gas_zustandszahl'')|float(1)) | round(4) }}'
+    unit_of_measurement: EUR/m³
+    state_class: measurement
+    availability: '{{ has_value(''input_number.gaspreis'') and has_value(''input_number.gas_brennwert'') }}'
+  - name: Empfohlene Wärmepumpenleistung mit Reserve
+    unique_id: heizpaket_empfohlene_warmepumpenleistung_mit_reserve
+    state: '{{ (((states(''sensor.empfohlene_warmepumpenleistung'') | float(0) * 1.15 * 10) | round(0, ''ceil'')) / 10) | round(1) }}'
+    unit_of_measurement: kW
+    device_class: power
+    state_class: measurement
+    availability: '{{ has_value(''sensor.empfohlene_warmepumpenleistung'') }}'
+  - name: Heizkurve Auslegung Historie
+    unique_id: heizpaket_heizkurve_auslegung_historie
+    state: '{{ states(''input_number.heizkurve_auslegung'') }}'
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+  - name: Heizkurve Fusspunkt Historie
+    unique_id: heizpaket_heizkurve_fusspunkt_historie
+    state: '{{ states(''input_number.heizkurve_fusspunkt'') }}'
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+  - name: Heizkurve Raumtemperatur Mittel
+    unique_id: heizpaket_heizkurve_raumtemperatur_mittel
+    state: '{% set v = [states(''sensor.thermostat_hc1_current_room_temperature'')|float(none), states(''sensor.humidity_schlafzimmer_temperature'')|float(none), states(''sensor.humidity_arbeitszimmer_temperature'')|float(none)] | select(''is_number'') | list %}{{ (v|sum / v|count)|round(1) if v else none }}'
+    unit_of_measurement: °C
+    device_class: temperature
+    state_class: measurement
+    availability: '{{ has_value(''sensor.thermostat_hc1_current_room_temperature'') }}'
+
+sensor:
+- platform: statistics
+  name: EMS-ESP Boiler Außentemperatur Tagesmittel
+  entity_id: sensor.boiler_outside_temperature
+  state_characteristic: average_linear
+  max_age:
+    hours: 24
+  sampling_size: 5000
+  keep_last_sample: true
+  precision: 2

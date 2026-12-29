@@ -1,0 +1,10 @@
+# Dashboard-Ansicht: Typ "Panel (1 Karte)", darin diese Karte (Karte hinzufügen -> Manuell)
+type: custom:heizungsverwaltung-grid-card
+# Zum Ausprobieren die RC310-Bedieneinheit nur lesend betreiben (schreibt dann nichts in die Heizung):
+rc310:
+  read_only: true
+# Kosten-Kachel: Abschlag pro Monat in Euro, kWh je m³ Gas, Liter Flüssiggas je m³
+kosten:
+  abschlag: 100
+  kwh_m3: 27.8
+  liter_m3: 3.93

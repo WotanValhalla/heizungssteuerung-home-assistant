@@ -1,0 +1,881 @@
+# Heizungssteuerung für Home Assistant - Teil 3: Automationen
+# ACHTUNG: Einige dieser Automationen SCHREIBEN in deine Heizung (Leistung, Taktschutz, Heizkurve, Betriebsart).
+# Erst die Zuordnung der Entitäten prüfen (docs/ENTITAETEN.md), dann den Hauptschalter
+# input_boolean.heizautomatik einschalten. Solange er AUS ist, steuert nichts die Therme.
+# Nur lesend (schreiben nur in Helfer): Wetterprognose, Heizzyklen, Heizlast, Wärmepumpen-Simulation.
+
+automation:
+- id: heizpaket_heizautomatik_start_und_stopp
+  alias: 'Heizautomatik: Start und Stopp'
+  description: 'Reagiert NUR auf das Umlegen des Hauptschalters input_boolean.heizautomatik. Start: RC310 außentemperaturgeführt (Wetter kompensiert), gelernte Heizkurve und Solltemperatur übertragen, Heizbetrieb der Buderus-Therme an. Stopp: Heizbetrieb aus (Frostschutz der Therme bleibt aktiv). Start überträgt zusätzlich die Wetter-Vorsteuerung als Temperaturanhebung (Offset) an den RC310, Stopp setzt sie auf 0 zurück. Start überträgt auch die maximale Heizleistung (input_number.therme_heizleistung_max, in %: 8 kW = 36 %, 24 kW = 100 %). Start überträgt außerdem den gelernten Taktschutz (Antipendelzeit, Ausschaltdifferenz, Pumpe max) und setzt die Zählbasis für die Takt-Auswertung. Die Solltemperatur wird zusätzlich in die manuelle Temperatur des RC310 geschrieben, weil der RC310 in der Betriebsart Manuell diese verwendet.'
+  triggers:
+  - entity_id: input_boolean.heizautomatik
+    from: 'off'
+    id: start
+    to: 'on'
+    trigger: state
+  - entity_id: input_boolean.heizautomatik
+    from: 'on'
+    id: stopp
+    to: 'off'
+    trigger: state
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: start
+      sequence:
+      - action: select.select_option
+        alias: RC310 außentemperaturgeführt
+        data:
+          option: Wetter kompensiert
+        target:
+          entity_id: select.thermostat_hc1_control_mode
+      - action: number.set_value
+        alias: Fußpunkt übertragen
+        data:
+          value: '{{ states(''input_number.heizkurve_fusspunkt'')|float(35)|round(0)|int }}'
+        target:
+          entity_id: number.thermostat_hc1_base_flow_temperature
+      - action: number.set_value
+        alias: Auslegung übertragen
+        data:
+          value: '{{ states(''input_number.heizkurve_auslegung'')|float(45)|round(0)|int }}'
+        target:
+          entity_id: number.thermostat_hc1_design_temperature
+      - action: number.set_value
+        alias: Solltemperatur übertragen
+        data:
+          value: '{{ states(''input_number.heizung_absenktemperatur'')|float(18) if is_state(''input_boolean.heizung_absenkung_manuell'',''on'') or is_state(''input_boolean.heizung_nachtabsenkung_aktiv'',''on'') else states(''input_number.heizung_solltemperatur'')|float(21) }}'
+        target:
+          entity_id: number.thermostat_hc1_comfort_temperature
+      - action: number.set_value
+        alias: Solltemperatur auch als manuelle Temperatur (RC310 Betriebsart Manuell)
+        data:
+          value: '{{ states(''input_number.heizung_absenktemperatur'')|float(18) if is_state(''input_boolean.heizung_absenkung_manuell'',''on'') or is_state(''input_boolean.heizung_nachtabsenkung_aktiv'',''on'') else states(''input_number.heizung_solltemperatur'')|float(21) }}'
+        target:
+          entity_id: number.thermostat_hc1_manual_temperature
+      - action: number.set_value
+        alias: Wetter-Vorsteuerung übertragen
+        data:
+          value: '{{ states(''sensor.heizung_wetter_vorsteuerung'')|int(0) }}'
+        target:
+          entity_id: number.thermostat_hc1_offset_temperature
+      - action: number.set_value
+        alias: Maximale Heizleistung übertragen
+        data:
+          value: '{{ (36 + ([[states(''input_number.therme_heizleistung_max'')|float(8), 8]|max, 24]|min - 8) / 16 * 64)|round(0)|int }}'
+        target:
+          entity_id: number.boiler_burner_max_power
+      - action: number.set_value
+        alias: Antipendelzeit übertragen
+        data:
+          value: '{{ states(''input_number.taktschutz_antipendelzeit'')|int(25) }}'
+        target:
+          entity_id: number.boiler_burner_min_period
+      - action: number.set_value
+        alias: Ausschaltdifferenz übertragen
+        data:
+          value: '{{ states(''input_number.taktschutz_ausschaltdifferenz'')|int(6) }}'
+        target:
+          entity_id: number.boiler_hysteresis_off_temperature
+      - action: number.set_value
+        alias: Pumpe max übertragen
+        data:
+          value: '{{ states(''input_number.taktschutz_pumpe_max'')|int(80) }}'
+        target:
+          entity_id: number.boiler_boiler_pump_max_power
+      - action: input_number.set_value
+        alias: Zählbasis Starts
+        data:
+          value: '{{ states(''sensor.boiler_burner_starts_heating'')|int(0) }}'
+        target:
+          entity_id: input_number.taktschutz_starts_basis
+      - action: input_number.set_value
+        alias: Zählbasis Laufzeit
+        data:
+          value: '{{ states(''sensor.boiler_total_heat_operating_time'')|float(0) }}'
+        target:
+          entity_id: input_number.taktschutz_laufzeit_basis
+      - action: switch.turn_on
+        alias: Heizbetrieb an
+        target:
+          entity_id: switch.boiler_heating_activated
+      - action: input_text.set_value
+        data:
+          value: '{{ now().strftime(''%d.%m. %H:%M'') }} Heizautomatik gestartet, Kurve {{ states(''input_number.heizkurve_fusspunkt'') }}/{{ states(''input_number.heizkurve_auslegung'') }} °C'
+        target:
+          entity_id: input_text.heizkurve_lernprotokoll
+    - conditions:
+      - condition: trigger
+        id: stopp
+      sequence:
+      - action: switch.turn_off
+        alias: Heizbetrieb aus
+        target:
+          entity_id: switch.boiler_heating_activated
+      - action: number.set_value
+        alias: Wetter-Vorsteuerung zurücksetzen
+        data:
+          value: 0
+        target:
+          entity_id: number.thermostat_hc1_offset_temperature
+      - action: input_text.set_value
+        data:
+          value: '{{ now().strftime(''%d.%m. %H:%M'') }} Heizautomatik gestoppt'
+        target:
+          entity_id: input_text.heizkurve_lernprotokoll
+  mode: queued
+- id: heizpaket_heizautomatik_werte_ubertragen
+  alias: 'Heizautomatik: Werte übertragen'
+  description: 'Nur bei Hauptschalter an: überträgt Solltemperatur, gelernte Heizkurve und die Wetter-Vorsteuerung (Prognose, Wind, Sonne, Regen/Schnee als Temperaturanhebung in K, begrenzt auf ±3 K) an den RC310. Außerdem die maximale Heizleistung der Therme (8–24 kW, umgerechnet in %: 8 kW = 36 % wie an der Therme eingestellt, 24 kW = 100 %). Dazu der gelernte Taktschutz: Antipendelzeit, Ausschaltdifferenz und maximale Kesselpumpenleistung (Warmwasser-Leistung bleibt unberührt). Ist die Absenkung an (manuell oder Nachtabsenkung), geht statt der Solltemperatur die Absenktemperatur (input_number.heizung_absenktemperatur) an den RC310. Die Solltemperatur wird zusätzlich in die manuelle Temperatur des RC310 geschrieben, weil der RC310 in der Betriebsart Manuell diese verwendet.'
+  triggers:
+  - entity_id:
+    - input_number.heizung_solltemperatur
+    - input_number.heizkurve_fusspunkt
+    - input_number.heizkurve_auslegung
+    - sensor.heizung_wetter_vorsteuerung
+    - input_number.therme_heizleistung_max
+    - input_number.taktschutz_antipendelzeit
+    - input_number.taktschutz_ausschaltdifferenz
+    - input_number.taktschutz_pumpe_max
+    - input_number.heizung_absenktemperatur
+    - input_boolean.heizung_absenkung_manuell
+    - input_boolean.heizung_nachtabsenkung_aktiv
+    trigger: state
+  conditions:
+  - condition: state
+    entity_id: input_boolean.heizautomatik
+    state: 'on'
+  actions:
+  - alias: Kurz warten, falls mehrere Werte nacheinander geändert werden
+    delay:
+      seconds: 5
+  - action: number.set_value
+    data:
+      value: '{{ states(''input_number.heizkurve_fusspunkt'')|float(35)|round(0)|int }}'
+    target:
+      entity_id: number.thermostat_hc1_base_flow_temperature
+  - action: number.set_value
+    data:
+      value: '{{ states(''input_number.heizkurve_auslegung'')|float(45)|round(0)|int }}'
+    target:
+      entity_id: number.thermostat_hc1_design_temperature
+  - action: number.set_value
+    data:
+      value: '{{ states(''input_number.heizung_absenktemperatur'')|float(18) if is_state(''input_boolean.heizung_absenkung_manuell'',''on'') or is_state(''input_boolean.heizung_nachtabsenkung_aktiv'',''on'') else states(''input_number.heizung_solltemperatur'')|float(21) }}'
+    target:
+      entity_id: number.thermostat_hc1_comfort_temperature
+    alias: Solltemperatur übertragen (bei Absenkung die Absenktemperatur)
+  - action: number.set_value
+    alias: Solltemperatur auch als manuelle Temperatur (RC310 Betriebsart Manuell)
+    data:
+      value: '{{ states(''input_number.heizung_absenktemperatur'')|float(18) if is_state(''input_boolean.heizung_absenkung_manuell'',''on'') or is_state(''input_boolean.heizung_nachtabsenkung_aktiv'',''on'') else states(''input_number.heizung_solltemperatur'')|float(21) }}'
+    target:
+      entity_id: number.thermostat_hc1_manual_temperature
+  - action: number.set_value
+    alias: Wetter-Vorsteuerung übertragen
+    data:
+      value: '{{ states(''sensor.heizung_wetter_vorsteuerung'')|int(0) }}'
+    target:
+      entity_id: number.thermostat_hc1_offset_temperature
+  - action: number.set_value
+    alias: Maximale Heizleistung übertragen
+    data:
+      value: '{{ (36 + ([[states(''input_number.therme_heizleistung_max'')|float(8), 8]|max, 24]|min - 8) / 16 * 64)|round(0)|int }}'
+    target:
+      entity_id: number.boiler_burner_max_power
+  - action: number.set_value
+    alias: Antipendelzeit übertragen
+    data:
+      value: '{{ states(''input_number.taktschutz_antipendelzeit'')|int(25) }}'
+    target:
+      entity_id: number.boiler_burner_min_period
+  - action: number.set_value
+    alias: Ausschaltdifferenz übertragen
+    data:
+      value: '{{ states(''input_number.taktschutz_ausschaltdifferenz'')|int(6) }}'
+    target:
+      entity_id: number.boiler_hysteresis_off_temperature
+  - action: number.set_value
+    alias: Pumpe max übertragen
+    data:
+      value: '{{ states(''input_number.taktschutz_pumpe_max'')|int(80) }}'
+    target:
+      entity_id: number.boiler_boiler_pump_max_power
+  mode: restart
+- id: heizpaket_heizautomatik_nachtabsenkung
+  alias: 'Heizautomatik: Nachtabsenkung'
+  description: 'Jede Nacht, unabhängig davon, ob jemand zu Hause ist: zur Beginn-Zeit (input_datetime.heizung_nachtabsenkung_beginn, 20:30) wird die Nachtabsenkung eingeschaltet (RC310 bekommt die Absenktemperatur, 18 °C), zur Ende-Zeit (input_datetime.heizung_nachtabsenkung_ende, 03:00) wieder ausgeschaltet, damit es gegen 5 Uhr wieder 20 °C hat. Nur wenn input_boolean.heizung_nachtabsenkung_automatik an ist - ist er aus, bleibt die volle Solltemperatur die ganze Nacht durch, bis er wieder eingeschaltet wird. Wirkt über ''Heizautomatik: Werte übertragen'' nur bei eingeschalteter Heizautomatik. Der Schalter in der Heizzentrale schaltet genau diesen Automatik-Flag.'
+  triggers:
+  - at: input_datetime.heizung_nachtabsenkung_beginn
+    id: beginn
+    trigger: time
+  - at: input_datetime.heizung_nachtabsenkung_ende
+    id: ende
+    trigger: time
+  conditions: []
+  actions:
+  - choose:
+    - conditions:
+      - condition: trigger
+        id: beginn
+      - condition: state
+        entity_id: input_boolean.heizung_nachtabsenkung_automatik
+        state: 'on'
+      sequence:
+      - action: input_boolean.turn_on
+        target:
+          entity_id: input_boolean.heizung_nachtabsenkung_aktiv
+    - conditions:
+      - condition: trigger
+        id: ende
+      sequence:
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.heizung_nachtabsenkung_aktiv
+  mode: queued
+- id: heizpaket_heizautomatik_rc310_rad_ubernimmt_solltemperatur
+  alias: 'Heizautomatik: RC310-Rad übernimmt Solltemperatur'
+  description: Wenn am RC310 (Gerät oder Heizzentrale-Dashboard) die Zieltemperatur manuell geändert wird, wird dieser Wert in input_number.heizung_solltemperatur übernommen, damit Heizautomatik und Lernkurve automatisch mitziehen. Nicht während einer Absenkung (manuell oder nachts), weil der RC310 dann die Absenktemperatur zeigt, nicht die echte Solltemperatur.
+  triggers:
+  - attribute: temperature
+    entity_id: climate.thermostat_hc1
+    trigger: state
+  conditions:
+  - condition: state
+    entity_id: input_boolean.heizautomatik
+    state: 'on'
+  - condition: state
+    entity_id: input_boolean.heizung_absenkung_manuell
+    state: 'off'
+  - condition: state
+    entity_id: input_boolean.heizung_nachtabsenkung_aktiv
+    state: 'off'
+  - condition: template
+    value_template: '{{ trigger.from_state is not none and trigger.to_state is not none }}'
+  actions:
+  - variables:
+      neu: '{% set n = ((trigger.to_state.attributes.temperature|float(19)) * 2)|round(0) / 2 %}{{ [[n, 16]|max, 24]|min }}'
+  - if:
+    - condition: template
+      value_template: '{{ (neu|float - states(''input_number.heizung_solltemperatur'')|float(19))|abs < 0.05 }}'
+    then:
+    - stop: Schon gleich
+  - action: input_number.set_value
+    data:
+      value: '{{ neu }}'
+    target:
+      entity_id: input_number.heizung_solltemperatur
+  mode: single
+- id: heizpaket_heizautomatik_taktschutz_lernt
+  alias: 'Heizautomatik: Taktschutz lernt'
+  description: 'Nur bei Hauptschalter an und laufendem Heizbetrieb. Stündlich: zählt die Brennerstarts im Heizbetrieb und die mittlere Laufzeit je Start der letzten Stunde (EMS-Zähler der Therme). Taktet die Therme (2 oder mehr Starts pro Stunde oder unter 20 Minuten je Start), wird zuerst die Antipendelzeit in 5-Minuten-Schritten verlängert (bis 45 min), danach die Ausschaltdifferenz um 1 K erhöht (bis 10 K). Verkürzt wird die Antipendelzeit nur, wenn es ruhig läuft (höchstens 1 Start und über 30 Minuten je Start) UND die letzte Änderung mindestens 3 Stunden her ist – nie unter 30 min. Die Pumpe wird so geführt, dass die Spreizung zwischen 8 und 18 K liegt. Warmwasser wird nicht verändert. Die Werte landen in Helfern; an die Therme gehen sie über ''Heizautomatik: Werte übertragen''. Vorrang hat die Raumtemperatur (26.12.2026): Ist das Wohnzimmer (RC310) mindestens 0,5 K unter der Solltemperatur und keine Absenkung aktiv, wird die Antipendelzeit stündlich um 5 min verkürzt, bis minimal 30 min. Verlängert wird nur, wenn höchstens 0,3 K fehlen.'
+  triggers:
+  - trigger: time_pattern
+    minutes: 35
+  conditions:
+  - condition: state
+    entity_id: input_boolean.heizautomatik
+    state: 'on'
+  - condition: state
+    entity_id: switch.boiler_heating_activated
+    state: 'on'
+    for:
+      hours: 1
+  actions:
+  - variables:
+      ad: '{{ states(''input_number.taktschutz_ausschaltdifferenz'')|int(6) }}'
+      ap: '{{ states(''input_number.taktschutz_antipendelzeit'')|int(45) }}'
+      brennt: '{{ states(''sensor.boiler_burner_current_power'')|float(0) > 0 }}'
+      pu: '{{ states(''input_number.taktschutz_pumpe_max'')|int(80) }}'
+      s_alt: '{{ states(''input_number.taktschutz_starts_basis'')|int(0) }}'
+      s_now: '{{ states(''sensor.boiler_burner_starts_heating'')|int(0) }}'
+      spr: '{{ states(''sensor.heizung_spreizung'')|float(0) }}'
+      t_alt: '{{ states(''input_number.taktschutz_laufzeit_basis'')|float(0) }}'
+      t_now: '{{ states(''sensor.boiler_total_heat_operating_time'')|float(0) }}'
+      ap_seit_h: |-
+        {{ ((now() - states.input_number.taktschutz_antipendelzeit.last_changed).total_seconds() / 3600)
+           if states.input_number.taktschutz_antipendelzeit is not none else 0 }}
+      kalt: '{{ (states(''input_number.heizung_solltemperatur'')|float(20) - states(''sensor.thermostat_hc1_current_room_temperature'')|float(20))|round(2) if has_value(''sensor.thermostat_hc1_current_room_temperature'') and is_state(''input_boolean.heizung_absenkung_manuell'',''off'') and is_state(''input_boolean.heizung_nachtabsenkung_aktiv'',''off'') else 0 }}'
+  - variables:
+      ds: '{{ [0, s_now - s_alt]|max if s_alt > 0 else 0 }}'
+      dt: '{{ [0, t_now - t_alt]|max if t_alt > 0 else 0 }}'
+  - variables:
+      lauf: '{{ (dt / ds)|round(1) if ds > 0 else (60 if dt > 0 else 0) }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.taktschutz_starts_basis
+    data:
+      value: '{{ s_now }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.taktschutz_laufzeit_basis
+    data:
+      value: '{{ t_now }}'
+  - action: input_number.set_value
+    target:
+      entity_id: input_number.taktschutz_laufzeit_je_start
+    data:
+      value: '{{ lauf }}'
+  - choose:
+    - alias: 'Zu kühl im Wohnzimmer: Sperrzeit verkürzen'
+      conditions:
+      - condition: template
+        value_template: '{{ kalt >= 0.5 and ap > 30 }}'
+      sequence:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.taktschutz_antipendelzeit
+        data:
+          value: '{{ [ap - 5, 30]|max }}'
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.taktschutz_protokoll
+        data:
+          value: '{{ now().strftime(''%d.%m. %H:%M'') }} Wohnzimmer {{ kalt }} K zu kühl → Antipendelzeit {{ ap }} auf {{ [ap - 5, 30]|max }} min'
+    - alias: Therme taktet
+      conditions:
+      - condition: template
+        value_template: '{{ (ds >= 2 or (ds >= 1 and lauf < 20)) and kalt < 0.3 }}'
+      sequence:
+      - if:
+        - condition: template
+          value_template: '{{ ap < 45 }}'
+        then:
+        - action: input_number.set_value
+          target:
+            entity_id: input_number.taktschutz_antipendelzeit
+          data:
+            value: '{{ [ap + 5, 45]|min }}'
+        - action: input_text.set_value
+          target:
+            entity_id: input_text.taktschutz_protokoll
+          data:
+            value: '{{ now().strftime(''%d.%m. %H:%M'') }} {{ ds }} Starts/h, Ø {{ lauf }} min → Antipendelzeit {{ ap }} auf {{ [ap + 5, 45]|min }} min'
+        else:
+        - if:
+          - condition: template
+            value_template: '{{ ad < 10 }}'
+          then:
+          - action: input_number.set_value
+            target:
+              entity_id: input_number.taktschutz_ausschaltdifferenz
+            data:
+              value: '{{ ad + 1 }}'
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.taktschutz_protokoll
+            data:
+              value: '{{ now().strftime(''%d.%m. %H:%M'') }} {{ ds }} Starts/h, Ø {{ lauf }} min → Ausschaltdifferenz {{ ad }} auf {{ ad + 1 }} K'
+          else:
+          - action: input_text.set_value
+            target:
+              entity_id: input_text.taktschutz_protokoll
+            data:
+              value: '{{ now().strftime(''%d.%m. %H:%M'') }} {{ ds }} Starts/h, Ø {{ lauf }} min – Taktschutz am Maximum (45 min / 10 K)'
+    - alias: Therme läuft seit mindestens 3 Stunden ruhig
+      conditions:
+      - condition: template
+        value_template: '{{ ds <= 1 and lauf >= 30 and ap > 30 and ap_seit_h >= 3 }}'
+      sequence:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.taktschutz_antipendelzeit
+        data:
+          value: '{{ [ap - 5, 30]|max }}'
+      - action: input_text.set_value
+        target:
+          entity_id: input_text.taktschutz_protokoll
+        data:
+          value: '{{ now().strftime(''%d.%m. %H:%M'') }} ruhig ({{ ds }} Start/h, Ø {{ lauf }} min) → Antipendelzeit {{ ap }} auf {{ [ap - 5, 30]|max }} min'
+  - if:
+    - condition: template
+      value_template: '{{ brennt }}'
+    then:
+    - choose:
+      - alias: 'Spreizung zu klein: Pumpe langsamer, Rücklauf kühler'
+        conditions:
+        - condition: template
+          value_template: '{{ spr < 8 and pu > 50 }}'
+        sequence:
+        - action: input_number.set_value
+          target:
+            entity_id: input_number.taktschutz_pumpe_max
+          data:
+            value: '{{ pu - 5 }}'
+      - alias: 'Spreizung zu groß: Pumpe schneller'
+        conditions:
+        - condition: template
+          value_template: '{{ spr > 18 and pu < 100 }}'
+        sequence:
+        - action: input_number.set_value
+          target:
+            entity_id: input_number.taktschutz_pumpe_max
+          data:
+            value: '{{ pu + 5 }}'
+  mode: single
+- id: heizpaket_heizautomatik_heizkurve_lernt_alle_raume
+  alias: 'Heizautomatik: Heizkurve lernt (alle Räume)'
+  description: 'Stündlich (Prüfung alle 5 Minuten), nur bei Hauptschalter an und seit 3 Stunden laufendem Heizbetrieb: vergleicht die mittlere Raumtemperatur (sensor.heizkurve_raumtemperatur_mittel) mit der Solltemperatur und verschiebt die Heizkurve in kleinen Schritten. Gerechnet wird mit der wetterbereinigten Außentemperatur. Angepasst wird immer die Auslegung (unter 5 °C 1 K je K Abweichung, höchstens 1,5; darüber 2 K je K, höchstens 2). Der Fußpunkt wird nicht verstellt, weil er in der RC310-Betriebsart „Wetter kompensiert“ nicht wirkt. Nicht gelernt wird bei kräftiger Sonne, frühestens 3 Stunden nach jeder Änderung von Kurve oder Solltemperatur und während einer Absenkung (manuell oder nachts) bis 3 Stunden danach. Grenzen Fußpunkt 25–42 °C, Auslegung 35–55 °C.'
+  triggers:
+  - minutes: 5
+    trigger: time_pattern
+  conditions:
+  - condition: state
+    entity_id: input_boolean.heizautomatik
+    state: 'on'
+  - alias: Heizbetrieb läuft seit mindestens 3 Stunden
+    condition: state
+    entity_id: switch.boiler_heating_activated
+    for:
+      hours: 3
+    state: 'on'
+  - alias: Keine Absenkung aktiv und seit mindestens 3 Stunden vorbei
+    condition: state
+    entity_id:
+    - input_boolean.heizung_absenkung_manuell
+    - input_boolean.heizung_nachtabsenkung_aktiv
+    state: 'off'
+    for:
+      hours: 3
+  - below: 16
+    condition: numeric_state
+    entity_id: sensor.heizkurve_aussentemperatur_wetterbereinigt
+  - alias: Letzte Anpassung von Kurve oder Solltemperatur länger als 3 Stunden her
+    condition: template
+    value_template: '{{ now() - ([states.input_number.heizkurve_fusspunkt.last_changed, states.input_number.heizkurve_auslegung.last_changed, states.input_number.heizung_solltemperatur.last_changed])|max > timedelta(hours=3) }}'
+  - alias: Keine kräftige Sonne (würde den Raum mitheizen)
+    condition: or
+    conditions:
+    - attribute: elevation
+      below: 15
+      condition: numeric_state
+      entity_id: sun.sun
+    - above: 50
+      attribute: cloud_coverage
+      condition: numeric_state
+      entity_id: weather.forecast_home
+  actions:
+  - variables:
+      a: '{{ states(''input_number.heizkurve_auslegung'')|float(45) }}'
+      f: '{{ states(''input_number.heizkurve_fusspunkt'')|float(35) }}'
+      ist: '{{ states(''sensor.heizkurve_raumtemperatur_mittel'')|float(none) }}'
+      t: '{{ states(''sensor.heizkurve_aussentemperatur_wetterbereinigt'')|float(states(''sensor.boiler_outside_temperature'')|float(5)) }}'
+      tm: '{{ states(''sensor.boiler_outside_temperature'')|float(0) }}'
+      ziel: '{{ states(''input_number.heizung_solltemperatur'')|float(21) }}'
+  - if:
+    - condition: template
+      value_template: '{{ ist is none or ist == ''None'' }}'
+    then:
+    - stop: Keine Raumtemperatur
+  - variables:
+      fehler: '{{ ((ziel|float) - (ist|float))|round(2) }}'
+  - if:
+    - condition: template
+      value_template: '{{ fehler|float|abs < 0.3 }}'
+    then:
+    - stop: Kurve passt
+  - choose:
+    - conditions:
+      - below: 5.01
+        condition: numeric_state
+        entity_id: sensor.heizkurve_aussentemperatur_wetterbereinigt
+      sequence:
+      - variables:
+          neu: '{% set n = ((a|float + [[fehler|float * 1.0, -1.5]|max, 1.5]|min) * 2)|round(0) / 2 %}{{ [[n, [35, f|float + 3]|max]|max, 55]|min }}'
+      - action: input_number.set_value
+        data:
+          value: '{{ neu }}'
+        target:
+          entity_id: input_number.heizkurve_auslegung
+      - action: input_text.set_value
+        data:
+          value: '{{ now().strftime(''%d.%m. %H:%M'') }} Außen {{ t }}° (gemessen {{ tm }}°), Räume Ø {{ ist }}°/Soll {{ ziel }}° → Auslegung {{ a }} auf {{ neu }} °C'
+        target:
+          entity_id: input_text.heizkurve_lernprotokoll
+    default:
+    - variables:
+        neu: '{% set n = ((a|float + [[fehler|float * 2.0, -2]|max, 2]|min) * 2)|round(0) / 2 %}{{ [[n, [35, f|float + 3]|max]|max, 55]|min }}'
+    - action: input_number.set_value
+      data:
+        value: '{{ neu }}'
+      target:
+        entity_id: input_number.heizkurve_auslegung
+    - action: input_text.set_value
+      data:
+        value: '{{ now().strftime(''%d.%m. %H:%M'') }} Außen {{ t }}° (gemessen {{ tm }}°), Räume Ø {{ ist }}°/Soll {{ ziel }}° → Auslegung {{ a }} auf {{ neu }} °C'
+      target:
+        entity_id: input_text.heizkurve_lernprotokoll
+  mode: single
+- id: heizpaket_heizkurve_wetterprognose_aktualisieren
+  alias: 'Heizkurve: Wetterprognose aktualisieren'
+  description: 'Nur lesend, schaltet nichts. Holt alle 30 Minuten die Stundenprognose von met.no (weather.forecast_home, Standort Zuhause) und speichert für die nächsten 6 Stunden: mittlere Temperatur, mittlerer Wind, mittlere Bewölkung und Niederschlagssumme. Die lernende Heizkurve rechnet damit eine wetterbereinigte Außentemperatur.'
+  triggers:
+  - minutes: /30
+    trigger: time_pattern
+  - event: start
+    trigger: homeassistant
+  conditions: []
+  actions:
+  - action: weather.get_forecasts
+    data:
+      type: hourly
+    response_variable: wx
+    target:
+      entity_id: weather.forecast_home
+  - variables:
+      fc: '{{ wx[''weather.forecast_home''].forecast[:6] if wx[''weather.forecast_home''] is defined else [] }}'
+  - if:
+    - condition: template
+      value_template: '{{ fc|count >= 3 }}'
+    then:
+    - action: input_number.set_value
+      data:
+        value: '{{ (fc|map(attribute=''temperature'')|map(''float'', 0)|sum / fc|count)|round(1) }}'
+      target:
+        entity_id: input_number.wetterprognose_temperatur_6h
+    - action: input_number.set_value
+      data:
+        value: '{{ (fc|map(attribute=''wind_speed'')|map(''float'', 0)|sum / fc|count)|round(1) }}'
+      target:
+        entity_id: input_number.wetterprognose_wind_6h
+    - action: input_number.set_value
+      data:
+        value: '{{ (fc|selectattr(''cloud_coverage'',''defined'')|map(attribute=''cloud_coverage'')|map(''float'', 0)|sum / fc|count)|round(0) }}'
+      target:
+        entity_id: input_number.wetterprognose_bewolkung_6h
+    - action: input_number.set_value
+      data:
+        value: '{{ (fc|selectattr(''precipitation'',''defined'')|map(attribute=''precipitation'')|map(''float'', 0)|sum)|round(1) }}'
+      target:
+        entity_id: input_number.wetterprognose_niederschlag_6h
+  mode: single
+- id: heizpaket_heizzyklen_zahlen_und_nach_ausfall_abgleichen
+  alias: Heizzyklen zählen und nach Ausfall abgleichen
+  description: 'Zählt echte Heizzyklen aus dem Brennerstart-Zähler der Therme (EMS). Mehrere Zündungen innerhalb von 10 Minuten nach dem letzten Start zählen als EIN Zyklus. Der letzte bekannte Zählerstand der Therme wird dauerhaft in einem Helfer gesichert; alle 5 Minuten wird eine Lebenszeichen-Uhrzeit gespeichert. Nach einem Ausfall (über 15 Minuten keine Daten, z. B. Absturz) werden die verpassten Starts nicht blind übernommen, sondern über den bisherigen Tagesdurchschnitt hochgerechnet (höchstens so viele, wie die Therme tatsächlich gezählt hat). Ergebnis: counter.heizzyklen_seit_start.'
+  triggers:
+  - entity_id: sensor.boiler_burner_starts_heating
+    id: zaehler
+    trigger: state
+  - id: herzschlag
+    minutes: /5
+    trigger: time_pattern
+  - event: start
+    id: start
+    trigger: homeassistant
+  actions:
+  - if:
+    - condition: trigger
+      id: start
+    then:
+    - delay:
+        seconds: 90
+      note: EMS-ESP nach dem Neustart erst Werte liefern lassen
+  - variables:
+      alt: '{{ states(''input_number.heizzyklen_zahlerstand_therme'') | int(0) }}'
+      jetzt: '{{ now().timestamp() }}'
+      meldung: '{{ state_attr(''input_datetime.heizzyklen_letzte_meldung_therme'', ''timestamp'') | float(0) }}'
+      neu: '{{ states(''sensor.boiler_burner_starts_heating'') | int(-1) }}'
+      zyklen: '{{ states(''counter.heizzyklen_seit_start'') | int(0) }}'
+      zyklus: '{{ state_attr(''input_datetime.heizzyklen_letzter_zyklus'', ''timestamp'') | float(0) }}'
+  - if:
+    - condition: template
+      value_template: '{{ neu < 0 }}'
+    then:
+    - stop: Therme liefert gerade keinen Zählerstand
+  - if:
+    - condition: template
+      value_template: '{{ alt == 0 or neu < alt }}'
+    then:
+    - action: input_number.set_value
+      data:
+        value: '{{ neu }}'
+      target:
+        entity_id: input_number.heizzyklen_zahlerstand_therme
+    - action: input_datetime.set_datetime
+      data:
+        timestamp: '{{ jetzt }}'
+      target:
+        entity_id: input_datetime.heizzyklen_letzte_meldung_therme
+    - stop: Zählerstand neu übernommen
+  - variables:
+      delta: '{{ neu - alt }}'
+      luecke_h: '{{ ((jetzt - meldung) / 3600) if meldung > 0 else 0 }}'
+  - if:
+    - condition: template
+      value_template: '{{ delta == 0 }}'
+    then:
+    - action: input_datetime.set_datetime
+      data:
+        timestamp: '{{ jetzt }}'
+      target:
+        entity_id: input_datetime.heizzyklen_letzte_meldung_therme
+    - stop: Keine neuen Starts
+  - variables:
+      ausfall: '{{ luecke_h > 0.25 }}'
+      tage: '{{ [1, (jetzt - as_timestamp(''2026-10-06T00:00:00+02:00'')) / 86400] | max }}'
+  - variables:
+      plus: '{% if ausfall %}{{ [delta, [1, (zyklen / tage * luecke_h / 24) | round(0) | int] | max] | min }}{% else %}{{ 1 if (jetzt - zyklus) >= 600 else 0 }}{% endif %}'
+  - action: counter.set_value
+    data:
+      value: '{{ zyklen + plus | int(0) }}'
+    target:
+      entity_id: counter.heizzyklen_seit_start
+  - action: input_number.set_value
+    data:
+      value: '{{ neu }}'
+    target:
+      entity_id: input_number.heizzyklen_zahlerstand_therme
+  - action: input_datetime.set_datetime
+    data:
+      timestamp: '{{ jetzt }}'
+    target:
+      entity_id:
+      - input_datetime.heizzyklen_letzter_zyklus
+      - input_datetime.heizzyklen_letzte_meldung_therme
+  max: 10
+  mode: queued
+- id: heizpaket_warmepumpen_simulation_gasverbrauch_verbuchen
+  alias: 'Wärmepumpen-Simulation: Gasverbrauch verbuchen'
+  description: 'Nur lesend, schaltet nichts. Jeder Tick des Gaszaehlers (gasleser) wird mit den Therme-Zaehlern auf Heizung und Warmwasser aufgeteilt, als Gas-kWh (m3 x Brennwert x Zustandszahl, wie auf der Gasrechnung) und Kosten verbucht und einer Luft-Wasser-Waermepumpe gegenuebergestellt: COP aus Aussentemperatur und Vorlauf (Heizkurve bzw. 55 C Warmwasser, Guete 0,45, Abtauverlust 10 % zwischen -7 und 5 C). PV-Anrechnung ueber die Differenz des Einspeisungszaehlers seit der letzten Buchung (nicht mehr nur Momentanleistung): die seit dem letzten Tick tatsaechlich eingespeiste Energie wird dem simulierten Waermepumpen-Strombedarf gutgeschrieben. Nutzungsgrad Therme: Heizung 92 %, Warmwasser 85 %. Gebucht wird immer die Differenz zum zuletzt verbuchten Zaehlerstand (input_number.wp_sim_gaszahler_gebucht). Fehlen Impulse, weil der Gasleser offline war, und wird der Zaehlerstand danach in der Gasleser-App korrigiert, wird die Differenz automatisch nachgebucht: Aufteilung Heizung/Warmwasser ueber die Therme-Zaehler, ohne PV-Anrechnung, und der Tag wird fuer die Heizlast-Regression markiert. Korrekturen nach unten setzen nur die Basis neu (bis 50 m3), Spruenge ueber 500 m3 gelten als Fehlwert und werden ignoriert.'
+  triggers:
+  - entity_id: sensor.gasleser_total_gas_consumption
+    trigger: state
+  conditions:
+  - alias: Gültiger Zählerstand
+    condition: numeric_state
+    entity_id: sensor.gasleser_total_gas_consumption
+    above: 0
+  actions:
+  - variables:
+      bw: '{{ states(''input_number.gas_brennwert'')|float(28.34) }}'
+      dt: '{{ [[(now() - trigger.from_state.last_changed).total_seconds() / 3600, 1/60]|max, 1]|min if trigger.from_state is not none else 1 }}'
+      gp: '{{ states(''input_number.gaspreis'')|float(13.76) }}'
+      hz_now: '{{ states(''sensor.boiler_energy_heating'')|float(0) }}'
+      m3: '{{ trigger.to_state.state|float(0) - states(''input_number.wp_sim_gaszahler_gebucht'')|float(0) }}'
+      sp: '{{ states(''input_number.strompreis'')|float(33.8) }}'
+      tfh: '{{ [30, states(''sensor.heizkurve_vorlauf_soll'')|float(40)]|max }}'
+      tfw: '{{ [55, states(''number.thermostat_dhw_set_temperature'')|float(55)]|min }}'
+      to: '{{ states(''sensor.boiler_outside_temperature'')|float(5) }}'
+      ww_now: '{{ states(''sensor.boiler_dhw_energy'')|float(0) }}'
+      nach: '{{ (trigger.to_state.state|float(0) - states(''input_number.wp_sim_gaszahler_gebucht'')|float(0)) > 0.1 }}'
+      ein_now: '{{ states(''sensor.stromkasten_shelly_pro_3em_v2_energieeinspeisung'')|float(0) }}'
+      zz: '{{ states(''input_number.gas_zustandszahl'')|float(1) }}'
+  - alias: Nichts zu buchen, Korrektur nach unten oder Fehlwert
+    if:
+    - condition: template
+      value_template: '{{ m3 <= 0 or m3 > 500 }}'
+    then:
+    - if:
+      - condition: template
+        value_template: '{{ -50 < m3 < 0 }}'
+      then:
+      - action: input_number.set_value
+        target:
+          entity_id: input_number.wp_sim_gaszahler_gebucht
+        data:
+          value: '{{ trigger.to_state.state|float(0) }}'
+      - action: logbook.log
+        data:
+          name: Gaszähler
+          message: Zählerstand nach unten korrigiert auf {{ trigger.to_state.state }} m³, Basis neu gesetzt
+          entity_id: sensor.gasleser_total_gas_consumption
+    - if:
+      - condition: template
+        value_template: '{{ m3 > 500 or m3 <= -50 }}'
+      then:
+      - action: logbook.log
+        data:
+          name: Gaszähler
+          message: Unplausibler Zählerstand {{ trigger.to_state.state }} m³ ignoriert
+          entity_id: sensor.gasleser_total_gas_consumption
+    - stop: Nichts zu buchen
+  - variables:
+      abt: '{{ 0.9 if -7 <= to < 5 else 1 }}'
+      dh: '{{ [0, hz_now - states(''input_number.wp_sim_zahler_heizung'')|float(0)]|max }}'
+      dw: '{{ [0, ww_now - states(''input_number.wp_sim_zahler_warmwasser'')|float(0)]|max }}'
+      gk: '{{ m3 * bw * zz }}'
+  - variables:
+      coph: '{{ ([[0.45 * (tfh + 3 + 273.15) / ((tfh + 3) - (to - 5)), 1.5]|max, 6]|min) * abt }}'
+      copw: '{{ ([[0.45 * (tfw + 3 + 273.15) / ((tfw + 3) - (to - 5)), 1.5]|max, 6]|min) * abt }}'
+      sw: '{% if (dh + dw) > 0 %}{{ dw / (dh + dw) }}{% elif is_state(''binary_sensor.boiler_heating_active'', ''on'') %}0{% else %}1{% endif %}'
+  - variables:
+      gw: '{{ gk * sw }}'
+  - variables:
+      gh: '{{ gk - gw }}'
+      ww: '{{ gw * 0.85 }}'
+  - variables:
+      ew: '{{ ww / copw }}'
+      wh: '{{ gh * 0.92 }}'
+  - variables:
+      eh: '{{ wh / coph }}'
+  - variables:
+      d_ein: '{{ [0, ein_now - states(''input_number.wp_sim_zahler_einspeisung'')|float(0)]|max }}'
+  - variables:
+      anteil: '{{ 0 if nach else (([1, d_ein / (eh + ew)]|min) if (eh + ew) > 0 else 0) }}'
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_heizung_gas_kwh'')|float(0) + gh)|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_heizung_gas_kwh
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_heizung_gas_ct'')|float(0) + gh * gp)|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_heizung_gas_ct
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_heizung_warme_kwh'')|float(0) + wh)|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_heizung_warme_kwh
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_heizung_strom_kwh'')|float(0) + eh)|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_heizung_strom_kwh
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_heizung_strom_ct_ohne_pv'')|float(0) + eh * sp)|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_heizung_strom_ct_ohne_pv
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_heizung_strom_ct_mit_pv'')|float(0) + eh * sp * (1 - anteil))|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_heizung_strom_ct_mit_pv
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_warmwasser_gas_kwh'')|float(0) + gw)|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_warmwasser_gas_kwh
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_warmwasser_gas_ct'')|float(0) + gw * gp)|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_warmwasser_gas_ct
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_warmwasser_warme_kwh'')|float(0) + ww)|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_warmwasser_warme_kwh
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_warmwasser_strom_kwh'')|float(0) + ew)|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_warmwasser_strom_kwh
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_warmwasser_strom_ct_ohne_pv'')|float(0) + ew * sp)|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_warmwasser_strom_ct_ohne_pv
+  - action: input_number.set_value
+    data:
+      value: '{{ (states(''input_number.wp_sim_warmwasser_strom_ct_mit_pv'')|float(0) + ew * sp * (1 - anteil))|round(4) }}'
+    target:
+      entity_id: input_number.wp_sim_warmwasser_strom_ct_mit_pv
+  - action: input_number.set_value
+    alias: Therme-Zählerstände für die nächste Aufteilung merken
+    data:
+      value: '{{ hz_now }}'
+    target:
+      entity_id: input_number.wp_sim_zahler_heizung
+  - action: input_number.set_value
+    data:
+      value: '{{ ww_now }}'
+    target:
+      entity_id: input_number.wp_sim_zahler_warmwasser
+  - action: input_number.set_value
+    alias: Verbuchten Zählerstand merken
+    target:
+      entity_id: input_number.wp_sim_gaszahler_gebucht
+    data:
+      value: '{{ trigger.to_state.state|float(0) }}'
+  - action: input_number.set_value
+    alias: Einspeisungszaehler fuer die naechste PV-Anrechnung merken
+    data:
+      value: '{{ ein_now }}'
+    target:
+      entity_id: input_number.wp_sim_zahler_einspeisung
+  - if:
+    - condition: template
+      value_template: '{{ nach }}'
+    then:
+    - action: input_boolean.turn_on
+      target:
+        entity_id: input_boolean.gaszahler_nachbuchung_heute
+    - action: logbook.log
+      data:
+        name: Gaszähler
+        message: '{{ m3|round(3) }} m³ nachgebucht (Korrektur oder Gasleser war offline)'
+        entity_id: sensor.gasleser_total_gas_consumption
+  max: 20
+  mode: queued
+- id: heizpaket_heizlast_heiztag_aufnehmen
+  alias: 'Heizlast: Heiztag aufnehmen'
+  description: 'Nur lesend, schaltet nichts. Täglich um 23:58: Tagesmittel der Außentemperatur und gelieferte Heizwärme des Tages gehen in die lineare Regression (Heizwärme pro Tag gegen Außentemperatur) ein. Daraus: Heizlast bei -14 °C (Normaußentemperatur Berlin), Heizgrenze, Bestimmtheit. Nur Tage mit mehr als 2 kWh Heizwärme und Tagesmittel unter 15 °C. Warmwasser-Tagesmittel wird gleitend nachgeführt. Tage, an denen Gas nachgebucht wurde (Gasleser offline / Zählerstand korrigiert), zählen nicht für die Heizlast, weil die Heizwärme dann mehrere Tage enthalten kann.'
+  triggers:
+  - at: '23:58:00'
+    trigger: time
+  conditions: []
+  actions:
+  - variables:
+      w: '{{ states(''sensor.heizwarme_warmwasser_heute'')|float(0) }}'
+      x: '{{ states(''sensor.ems_esp_boiler_aussentemperatur_tagesmittel'')|float(none) }}'
+      y: '{{ states(''sensor.heizwarme_heizung_heute'')|float(0) }}'
+  - if:
+    - above: 0.1
+      condition: numeric_state
+      entity_id: sensor.heizwarme_warmwasser_heute
+    then:
+    - action: input_number.set_value
+      data:
+        value: '{{ (states(''input_number.warmwasser_warme_tagesmittel'')|float(w) * 0.9 + w * 0.1)|round(3) }}'
+      target:
+        entity_id: input_number.warmwasser_warme_tagesmittel
+  - if:
+    - above: 2
+      condition: numeric_state
+      entity_id: sensor.heizwarme_heizung_heute
+    - below: 15
+      condition: numeric_state
+      entity_id: sensor.ems_esp_boiler_aussentemperatur_tagesmittel
+    - condition: state
+      entity_id: input_boolean.gaszahler_nachbuchung_heute
+      state: 'off'
+    then:
+    - action: input_number.set_value
+      data:
+        value: '{{ states(''input_number.heizlast_tage'')|float(0) + 1 }}'
+      target:
+        entity_id: input_number.heizlast_tage
+    - action: input_number.set_value
+      data:
+        value: '{{ (states(''input_number.heizlast_summe_x'')|float(0) + x)|round(4) }}'
+      target:
+        entity_id: input_number.heizlast_summe_x
+    - action: input_number.set_value
+      data:
+        value: '{{ (states(''input_number.heizlast_summe_y'')|float(0) + y)|round(4) }}'
+      target:
+        entity_id: input_number.heizlast_summe_y
+    - action: input_number.set_value
+      data:
+        value: '{{ (states(''input_number.heizlast_summe_xy'')|float(0) + x * y)|round(4) }}'
+      target:
+        entity_id: input_number.heizlast_summe_xy
+    - action: input_number.set_value
+      data:
+        value: '{{ (states(''input_number.heizlast_summe_xx'')|float(0) + x * x)|round(4) }}'
+      target:
+        entity_id: input_number.heizlast_summe_xx
+    - action: input_number.set_value
+      data:
+        value: '{{ (states(''input_number.heizlast_summe_yy'')|float(0) + y * y)|round(4) }}'
+      target:
+        entity_id: input_number.heizlast_summe_yy
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.gaszahler_nachbuchung_heute
+  mode: single
