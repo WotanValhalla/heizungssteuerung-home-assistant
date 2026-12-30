@@ -95,6 +95,7 @@ Du siehst deine Namen unter Einstellungen -> Geräte & Dienste -> Entitäten.
 
 - `sensor.gasleser_*`: Das ist ein selbstgebauter Gaszähler-Leser. Hast du einen anderen Gaszähler, ersetze die Namen durch deinen Zähler (Gesamtstand in m³, Tagesverbrauch, Durchfluss).
 - `weather.forecast_home` ist die Wetter-Integration "Met.no" (Home Assistant Standard). Eine andere Wetter-Entität geht, sie muss Prognosen liefern.
+- `sensor.klimaanlage_energie_heute` (optional): Tagesverbrauch einer Klimaanlage in kWh. Ab 0,5 kWh zählt der Tag nicht für die Heizlast. Ohne Klimaanlage musst du nichts tun.
 - Die Wärmepumpen-Simulation rechnet optional mit einem Einspeisezähler (`sensor.stromkasten_shelly_pro_3em_v2_energieeinspeisung`). Ohne Photovoltaik diese Zeile durch einen Sensor ersetzen, der immer 0 liefert, oder die Automation "Wärmepumpen-Simulation" auslassen.
 - Die Heizkörper-Liste (`rooms`) der Karte pflegst du in der Karten-Konfiguration, siehe `dashboard/heizzentrale-karte-beispiel.yaml`.
 

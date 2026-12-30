@@ -1,6 +1,6 @@
 # Startwerte der Helfer
 
-Diese Werte musst du einmal eintragen (Einstellungen -> Geräte & Dienste -> Helfer). Viele werden danach von den Automationen selbst gelernt. Ohne `initial` bleiben gelernte Werte nach einem Neustart erhalten.
+Welche Werte du eintragen musst, steht **unter der Tabelle**. Du findest die Helfer unter Einstellungen -> Geräte & Dienste -> Helfer. Viele werden danach von den Automationen selbst gelernt. Ohne `initial` bleiben gelernte Werte nach einem Neustart erhalten.
 
 | Helfer | Name | Einheit | Bereich |
 |---|---|---|---|
@@ -60,4 +60,41 @@ Diese Werte musst du einmal eintragen (Einstellungen -> Geräte & Dienste -> Hel
 | `input_number.heizlast_normaussentemperatur_c` | Heizlast Normaußentemperatur | °C | -30 bis 0 |
 | `input_number.brennerstarts_ww_basis` | Brennerstarts Warmwasser Basis |  | 0 bis 100000000 |
 
-**Unbedingt selbst setzen:** `gaspreis`/Gaspreis-Helfer, `gas_brennwert`, `gas_zustandszahl` (stehen auf deiner Gasrechnung), `strompreis`, `gastank_volumen` (Liter, nur bei Flüssiggas), `therme_nennleistung` (kW laut Typenschild), `heizlast_normaussentemperatur_c` (Normaußentemperatur deines Ortes), `brennerstarts_ww_basis` (0 lassen, wenn du bei null anfängst).
+## Unbedingt selbst setzen, bevor du die Heizautomatik einschaltest
+
+Ein Zahlen-Helfer ohne Eintrag steht in Home Assistant auf seinem **Minimum**, nicht auf einem sinnvollen Wert. Ohne deine Eingabe gingen 16 °C Solltemperatur an die Heizung.
+
+**1. Diese Werte gehen an die Therme.** Nimm im Zweifel den Wert, der heute an deinem Regler steht.
+
+| Helfer | Steht ohne Eintrag auf | Beispiel (meine Anlage) |
+|---|---|---|
+| `input_number.heizung_solltemperatur` | 16 °C | 20 °C |
+| `input_number.heizung_absenktemperatur` | 15 °C | 18 °C |
+| `input_number.heizkurve_fusspunkt` | 25 °C | 38 °C |
+| `input_number.heizkurve_auslegung` | 35 °C | 42,5 °C |
+| `input_number.therme_heizleistung_max` | 8 kW | 8 kW |
+| `input_number.taktschutz_antipendelzeit` | 15 min | 30 min |
+| `input_number.taktschutz_ausschaltdifferenz` | 4 K | 10 K |
+| `input_number.taktschutz_pumpe_max` | 50 % | 80 % zum Anfang |
+
+Sicherung: Stehen Solltemperatur oder Heizkurve (Fußpunkt und Auslegung) noch auf dem Minimum, startet die Heizautomatik nicht. Sie zeigt eine Meldung und schickt nichts an die Therme. Die übrigen Werte prüft sie nicht.
+
+Die Umrechnung der Heizleistung in Prozent (8 kW = 36 %, 24 kW = 100 %) passt zur Logamax plus GB172 mit 24 kW. Hat deine Therme eine andere Leistung, passe die Formel in `heizung_3_automationen.yaml` an (zweimal, Suche nach `therme_heizleistung_max`).
+
+**2. Diese Werte brauchen die Berechnungen**
+
+| Helfer | Woher |
+|---|---|
+| `gaspreis`, `gas_brennwert`, `gas_zustandszahl` | Gasrechnung |
+| `strompreis` | Stromrechnung |
+| `therme_nennleistung` | kW laut Typenschild |
+| `heizlast_normaussentemperatur_c` | Normaußentemperatur deines Ortes |
+| `gastank_volumen`, `gastank_fullgrenze`, `gastank_m3_je_liter` | nur bei Flüssiggas: Liter, meist 85 %, 0,2535 m³/L |
+| `gastank_ablesung_prozent`, `gastank_ablesung_zahlerstand` | nur bei Flüssiggas: Anzeige am Tank und Gaszähler, gleichzeitig abgelesen |
+| `brennerstarts_ww_basis` | 0 lassen, wenn du bei null anfängst |
+
+**3. Nachtabsenkung:** `input_datetime.heizung_nachtabsenkung_beginn` und `_ende` eintragen und erst danach `input_boolean.heizung_nachtabsenkung_automatik` einschalten.
+
+## Nicht anfassen
+
+`abschluss_basis_...`, `heizlast_...` (Summen und Tage), `taktschutz_..._basis`, `taktschutz_laufzeit_je_start`, `wetterprognose_...`, `wp_sim_...` und `heizzyklen_...` füllen die Automationen selbst. Lass sie beim ersten Einrichten auf 0: Die erste Buchung übernimmt den Stand deiner Zähler als Startpunkt.
