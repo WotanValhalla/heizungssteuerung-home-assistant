@@ -2,6 +2,8 @@
 # Lege diese Datei nach /config/packages/ (siehe README.md, Schritt 3).
 # Die Werte der Helfer (z. B. Gaspreis, Brennwert) trägst du nach dem Neustart selbst ein.
 # Bewusst KEIN "initial:" bei den Zahlen, damit gelernte Werte einen Neustart überleben.
+# Folge: Beim ersten Start steht jeder Zahlen-Helfer auf seinem Minimum (z. B. Solltemperatur 16 °C).
+# Deshalb vor dem Einschalten der Heizautomatik docs/STARTWERTE.md abarbeiten.
 
 input_number:
   abschluss_basis_tag_gas:
@@ -410,6 +412,9 @@ input_boolean:
   gaszahler_nachbuchung_heute:
     name: Gaszähler Nachbuchung heute
     icon: mdi:counter
+  zusatzheizung_heute:
+    name: Zusatzheizung heute
+    icon: mdi:fireplace
   heizung_absenkung_manuell:
     name: Heizung Absenkung manuell
   heizung_nachtabsenkung_aktiv:

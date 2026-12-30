@@ -2,12 +2,13 @@
 # ACHTUNG: Einige dieser Automationen SCHREIBEN in deine Heizung (Leistung, Taktschutz, Heizkurve, Betriebsart).
 # Erst die Zuordnung der Entitäten prüfen (docs/ENTITAETEN.md), dann den Hauptschalter
 # input_boolean.heizautomatik einschalten. Solange er AUS ist, steuert nichts die Therme.
-# Nur lesend (schreiben nur in Helfer): Wetterprognose, Heizzyklen, Heizlast, Wärmepumpen-Simulation.
+# ACHTUNG: Hauptschalter wieder AUS schaltet auch den Heizbetrieb der Therme AUS (siehe README.md).
+# Nur lesend (schreiben nur in Helfer): Wetterprognose, Heizzyklen, Heizlast, Wärmepumpen-Simulation, Tagesabschluss.
 
 automation:
 - id: heizpaket_heizautomatik_start_und_stopp
   alias: 'Heizautomatik: Start und Stopp'
-  description: 'Reagiert NUR auf das Umlegen des Hauptschalters input_boolean.heizautomatik. Start: RC310 außentemperaturgeführt (Wetter kompensiert), gelernte Heizkurve und Solltemperatur übertragen, Heizbetrieb der Buderus-Therme an. Stopp: Heizbetrieb aus (Frostschutz der Therme bleibt aktiv). Start überträgt zusätzlich die Wetter-Vorsteuerung als Temperaturanhebung (Offset) an den RC310, Stopp setzt sie auf 0 zurück. Start überträgt auch die maximale Heizleistung (input_number.therme_heizleistung_max, in %: 8 kW = 36 %, 24 kW = 100 %). Start überträgt außerdem den gelernten Taktschutz (Antipendelzeit, Ausschaltdifferenz, Pumpe max) und setzt die Zählbasis für die Takt-Auswertung. Die Solltemperatur wird zusätzlich in die manuelle Temperatur des RC310 geschrieben, weil der RC310 in der Betriebsart Manuell diese verwendet.'
+  description: 'Reagiert NUR auf das Umlegen des Hauptschalters input_boolean.heizautomatik. Start: RC310 außentemperaturgeführt (Wetter kompensiert), gelernte Heizkurve und Solltemperatur übertragen, Heizbetrieb der Buderus-Therme an. Stopp: Heizbetrieb aus (Frostschutz der Therme bleibt aktiv). Start überträgt zusätzlich die Wetter-Vorsteuerung als Temperaturanhebung (Offset) an den RC310, Stopp setzt sie auf 0 zurück. ACHTUNG: Nach dem Stopp heizt die Therme nicht mehr, bis der Heizbetrieb wieder eingeschaltet wird; Leistung, Antipendelzeit, Ausschaltdifferenz und Pumpe bleiben auf den zuletzt gesetzten Werten. Fehlen die Startwerte (Solltemperatur oder Heizkurve stehen noch auf dem Minimum), wird der Start abgelehnt und nichts an die Therme geschickt. Start überträgt auch die maximale Heizleistung (input_number.therme_heizleistung_max, in %: 8 kW = 36 %, 24 kW = 100 %). Start überträgt außerdem den gelernten Taktschutz (Antipendelzeit, Ausschaltdifferenz, Pumpe max) und setzt die Zählbasis für die Takt-Auswertung. Die Solltemperatur wird zusätzlich in die manuelle Temperatur des RC310 geschrieben, weil der RC310 in der Betriebsart Manuell diese verwendet.'
   triggers:
   - entity_id: input_boolean.heizautomatik
     from: 'off'
@@ -22,10 +23,44 @@ automation:
   conditions: []
   actions:
   - choose:
+    - alias: Startwerte fehlen, nichts an die Therme schicken
+      conditions:
+      - condition: trigger
+        id: start
+      - condition: template
+        value_template: >-
+          {% set soll = states('input_number.heizung_solltemperatur')|float(0) %}
+          {% set f = states('input_number.heizkurve_fusspunkt')|float(0) %}
+          {% set a = states('input_number.heizkurve_auslegung')|float(0) %}
+          {{ soll <= state_attr('input_number.heizung_solltemperatur','min')|float(16)
+             or (f <= state_attr('input_number.heizkurve_fusspunkt','min')|float(25)
+                 and a <= state_attr('input_number.heizkurve_auslegung','min')|float(35)) }}
+      sequence:
+      # Dieser Text muss mit "Start abgelehnt" beginnen: Der Stopp-Zweig erkennt daran,
+      # dass die Automatik nie gelaufen ist, und lässt den Heizbetrieb dann unberührt.
+      - action: input_text.set_value
+        data:
+          value: 'Start abgelehnt ({{ now().strftime(''%d.%m. %H:%M'') }}): Solltemperatur und Heizkurve zuerst eintragen'
+        target:
+          entity_id: input_text.heizkurve_lernprotokoll
+      - action: persistent_notification.create
+        data:
+          notification_id: heizpaket_startwerte
+          title: Heizautomatik nicht gestartet
+          message: 'Solltemperatur oder Heizkurve stehen noch auf dem kleinsten Wert (Solltemperatur {{ states(''input_number.heizung_solltemperatur'') }} °C, Heizkurve {{ states(''input_number.heizkurve_fusspunkt'') }}/{{ states(''input_number.heizkurve_auslegung'') }} °C). Trage zuerst deine Startwerte ein, siehe docs/STARTWERTE.md. An die Therme wurde nichts geschickt.'
+      - action: input_boolean.turn_off
+        target:
+          entity_id: input_boolean.heizautomatik
     - conditions:
       - condition: trigger
         id: start
       sequence:
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: heizpaket_startwerte
+      - action: persistent_notification.dismiss
+        data:
+          notification_id: heizpaket_gestoppt
       - action: select.select_option
         alias: RC310 außentemperaturgeführt
         data:
@@ -110,6 +145,9 @@ automation:
     - conditions:
       - condition: trigger
         id: stopp
+      - alias: Nicht nach einem abgelehnten Start
+        condition: template
+        value_template: '{{ not states(''input_text.heizkurve_lernprotokoll'').startswith(''Start abgelehnt'') }}'
       sequence:
       - action: switch.turn_off
         alias: Heizbetrieb aus
@@ -126,6 +164,11 @@ automation:
           value: '{{ now().strftime(''%d.%m. %H:%M'') }} Heizautomatik gestoppt'
         target:
           entity_id: input_text.heizkurve_lernprotokoll
+      - action: persistent_notification.create
+        data:
+          notification_id: heizpaket_gestoppt
+          title: Heizbetrieb ist AUS
+          message: 'Mit der Heizautomatik wurde auch der Heizbetrieb der Therme ausgeschaltet. Soll weiter geheizt werden, schalte switch.boiler_heating_activated wieder ein oder stelle es am Regler um. Heizleistung ({{ states(''number.boiler_burner_max_power'') }} %), Antipendelzeit ({{ states(''number.boiler_burner_min_period'') }} min), Ausschaltdifferenz ({{ states(''number.boiler_hysteresis_off_temperature'') }} K) und Pumpe ({{ states(''number.boiler_boiler_pump_max_power'') }} %) stehen noch auf den Werten der Automatik.'
   mode: queued
 - id: heizpaket_heizautomatik_werte_ubertragen
   alias: 'Heizautomatik: Werte übertragen'
@@ -570,9 +613,9 @@ automation:
     - condition: trigger
       id: start
     then:
-    - delay:
+    - alias: EMS-ESP nach dem Neustart erst Werte liefern lassen
+      delay:
         seconds: 90
-      note: EMS-ESP nach dem Neustart erst Werte liefern lassen
   - variables:
       alt: '{{ states(''input_number.heizzyklen_zahlerstand_therme'') | int(0) }}'
       jetzt: '{{ now().timestamp() }}'
@@ -639,7 +682,7 @@ automation:
   mode: queued
 - id: heizpaket_warmepumpen_simulation_gasverbrauch_verbuchen
   alias: 'Wärmepumpen-Simulation: Gasverbrauch verbuchen'
-  description: 'Nur lesend, schaltet nichts. Jeder Tick des Gaszaehlers (gasleser) wird mit den Therme-Zaehlern auf Heizung und Warmwasser aufgeteilt, als Gas-kWh (m3 x Brennwert x Zustandszahl, wie auf der Gasrechnung) und Kosten verbucht und einer Luft-Wasser-Waermepumpe gegenuebergestellt: COP aus Aussentemperatur und Vorlauf (Heizkurve bzw. 55 C Warmwasser, Guete 0,45, Abtauverlust 10 % zwischen -7 und 5 C). PV-Anrechnung ueber die Differenz des Einspeisungszaehlers seit der letzten Buchung (nicht mehr nur Momentanleistung): die seit dem letzten Tick tatsaechlich eingespeiste Energie wird dem simulierten Waermepumpen-Strombedarf gutgeschrieben. Nutzungsgrad Therme: Heizung 92 %, Warmwasser 85 %. Gebucht wird immer die Differenz zum zuletzt verbuchten Zaehlerstand (input_number.wp_sim_gaszahler_gebucht). Fehlen Impulse, weil der Gasleser offline war, und wird der Zaehlerstand danach in der Gasleser-App korrigiert, wird die Differenz automatisch nachgebucht: Aufteilung Heizung/Warmwasser ueber die Therme-Zaehler, ohne PV-Anrechnung, und der Tag wird fuer die Heizlast-Regression markiert. Korrekturen nach unten setzen nur die Basis neu (bis 50 m3), Spruenge ueber 500 m3 gelten als Fehlwert und werden ignoriert.'
+  description: 'Nur lesend, schaltet nichts. Jeder Tick des Gaszaehlers (gasleser) wird mit den Therme-Zaehlern auf Heizung und Warmwasser aufgeteilt, als Gas-kWh (m3 x Brennwert x Zustandszahl, wie auf der Gasrechnung) und Kosten verbucht und einer Luft-Wasser-Waermepumpe gegenuebergestellt: COP aus Aussentemperatur und Vorlauf (Heizkurve bzw. 55 C Warmwasser, Guete 0,45, Abtauverlust 10 % zwischen -7 und 5 C). PV-Anrechnung ueber die Differenz des Einspeisungszaehlers seit der letzten Buchung (nicht mehr nur Momentanleistung): die seit dem letzten Tick tatsaechlich eingespeiste Energie wird dem simulierten Waermepumpen-Strombedarf gutgeschrieben. Nutzungsgrad Therme: Heizung 92 %, Warmwasser 85 %. Gebucht wird immer die Differenz zum zuletzt verbuchten Zaehlerstand (input_number.wp_sim_gaszahler_gebucht). Fehlen Impulse, weil der Gasleser offline war, und wird der Zaehlerstand danach in der Gasleser-App korrigiert, wird die Differenz automatisch nachgebucht: Aufteilung Heizung/Warmwasser ueber die Therme-Zaehler, ohne PV-Anrechnung, und der Tag wird fuer die Heizlast-Regression markiert. Korrekturen nach unten setzen nur die Basis neu (bis 50 m3), Spruenge ueber 500 m3 gelten als Fehlwert und werden ignoriert. Allererster Lauf (Basis 0): Der Zaehlerstand wird nur als Basis uebernommen. Liefert ein Zaehler von Therme oder Einspeisung gerade keinen gueltigen Wert, bleibt seine alte Basis stehen und die Differenz wird bei der naechsten Buchung nachgeholt.'
   triggers:
   - entity_id: sensor.gasleser_total_gas_consumption
     trigger: state
@@ -649,11 +692,30 @@ automation:
     entity_id: sensor.gasleser_total_gas_consumption
     above: 0
   actions:
+  - alias: 'Allererster Lauf: nur die Basis setzen, nichts verbuchen'
+    if:
+    - condition: template
+      value_template: '{{ states(''input_number.wp_sim_gaszahler_gebucht'')|float(0) == 0 }}'
+    then:
+    - action: input_number.set_value
+      target:
+        entity_id: input_number.wp_sim_gaszahler_gebucht
+      data:
+        value: '{{ trigger.to_state.state|float(0) }}'
+    - action: logbook.log
+      data:
+        name: Gaszähler
+        message: Startwert {{ trigger.to_state.state }} m³ übernommen, ab jetzt wird verbucht
+        entity_id: sensor.gasleser_total_gas_consumption
+    - stop: Startwert übernommen
   - variables:
       bw: '{{ states(''input_number.gas_brennwert'')|float(28.34) }}'
       dt: '{{ [[(now() - trigger.from_state.last_changed).total_seconds() / 3600, 1/60]|max, 1]|min if trigger.from_state is not none else 1 }}'
       gp: '{{ states(''input_number.gaspreis'')|float(13.76) }}'
       hz_now: '{{ states(''sensor.boiler_energy_heating'')|float(0) }}'
+      therme_ok: '{{ is_number(states(''sensor.boiler_energy_heating'')) and is_number(states(''sensor.boiler_dhw_energy'')) }}'
+      hz_alt: '{{ states(''input_number.wp_sim_zahler_heizung'')|float(0) }}'
+      ww_alt: '{{ states(''input_number.wp_sim_zahler_warmwasser'')|float(0) }}'
       m3: '{{ trigger.to_state.state|float(0) - states(''input_number.wp_sim_gaszahler_gebucht'')|float(0) }}'
       sp: '{{ states(''input_number.strompreis'')|float(33.8) }}'
       tfh: '{{ [30, states(''sensor.heizkurve_vorlauf_soll'')|float(40)]|max }}'
@@ -662,6 +724,8 @@ automation:
       ww_now: '{{ states(''sensor.boiler_dhw_energy'')|float(0) }}'
       nach: '{{ (trigger.to_state.state|float(0) - states(''input_number.wp_sim_gaszahler_gebucht'')|float(0)) > 0.1 }}'
       ein_now: '{{ states(''sensor.stromkasten_shelly_pro_3em_v2_energieeinspeisung'')|float(0) }}'
+      ein_ok: '{{ is_number(states(''sensor.stromkasten_shelly_pro_3em_v2_energieeinspeisung'')) }}'
+      ein_alt: '{{ states(''input_number.wp_sim_zahler_einspeisung'')|float(0) }}'
       zz: '{{ states(''input_number.gas_zustandszahl'')|float(1) }}'
   - alias: Nichts zu buchen, Korrektur nach unten oder Fehlwert
     if:
@@ -694,8 +758,8 @@ automation:
     - stop: Nichts zu buchen
   - variables:
       abt: '{{ 0.9 if -7 <= to < 5 else 1 }}'
-      dh: '{{ [0, hz_now - states(''input_number.wp_sim_zahler_heizung'')|float(0)]|max }}'
-      dw: '{{ [0, ww_now - states(''input_number.wp_sim_zahler_warmwasser'')|float(0)]|max }}'
+      dh: '{{ [0, hz_now - hz_alt]|max if therme_ok and hz_alt > 0 else 0 }}'
+      dw: '{{ [0, ww_now - ww_alt]|max if therme_ok and ww_alt > 0 else 0 }}'
       gk: '{{ m3 * bw * zz }}'
   - variables:
       coph: '{{ ([[0.45 * (tfh + 3 + 273.15) / ((tfh + 3) - (to - 5)), 1.5]|max, 6]|min) * abt }}'
@@ -712,7 +776,7 @@ automation:
   - variables:
       eh: '{{ wh / coph }}'
   - variables:
-      d_ein: '{{ [0, ein_now - states(''input_number.wp_sim_zahler_einspeisung'')|float(0)]|max }}'
+      d_ein: '{{ [0, ein_now - ein_alt]|max if ein_ok and ein_alt > 0 else 0 }}'
   - variables:
       anteil: '{{ 0 if nach else (([1, d_ein / (eh + ew)]|min) if (eh + ew) > 0 else 0) }}'
   - action: input_number.set_value
@@ -775,29 +839,37 @@ automation:
       value: '{{ (states(''input_number.wp_sim_warmwasser_strom_ct_mit_pv'')|float(0) + ew * sp * (1 - anteil))|round(4) }}'
     target:
       entity_id: input_number.wp_sim_warmwasser_strom_ct_mit_pv
-  - action: input_number.set_value
-    alias: Therme-Zählerstände für die nächste Aufteilung merken
-    data:
-      value: '{{ hz_now }}'
-    target:
-      entity_id: input_number.wp_sim_zahler_heizung
-  - action: input_number.set_value
-    data:
-      value: '{{ ww_now }}'
-    target:
-      entity_id: input_number.wp_sim_zahler_warmwasser
+  - alias: Therme-Zählerstände für die nächste Aufteilung merken (nur gültige Werte)
+    if:
+    - condition: template
+      value_template: '{{ therme_ok }}'
+    then:
+    - action: input_number.set_value
+      data:
+        value: '{{ hz_now }}'
+      target:
+        entity_id: input_number.wp_sim_zahler_heizung
+    - action: input_number.set_value
+      data:
+        value: '{{ ww_now }}'
+      target:
+        entity_id: input_number.wp_sim_zahler_warmwasser
   - action: input_number.set_value
     alias: Verbuchten Zählerstand merken
     target:
       entity_id: input_number.wp_sim_gaszahler_gebucht
     data:
       value: '{{ trigger.to_state.state|float(0) }}'
-  - action: input_number.set_value
-    alias: Einspeisungszaehler fuer die naechste PV-Anrechnung merken
-    data:
-      value: '{{ ein_now }}'
-    target:
-      entity_id: input_number.wp_sim_zahler_einspeisung
+  - alias: Einspeisungszaehler fuer die naechste PV-Anrechnung merken (nur gueltige Werte)
+    if:
+    - condition: template
+      value_template: '{{ ein_ok }}'
+    then:
+    - action: input_number.set_value
+      data:
+        value: '{{ ein_now }}'
+      target:
+        entity_id: input_number.wp_sim_zahler_einspeisung
   - if:
     - condition: template
       value_template: '{{ nach }}'
@@ -814,7 +886,7 @@ automation:
   mode: queued
 - id: heizpaket_heizlast_heiztag_aufnehmen
   alias: 'Heizlast: Heiztag aufnehmen'
-  description: 'Nur lesend, schaltet nichts. Täglich um 23:58: Tagesmittel der Außentemperatur und gelieferte Heizwärme des Tages gehen in die lineare Regression (Heizwärme pro Tag gegen Außentemperatur) ein. Daraus: Heizlast bei -14 °C (Normaußentemperatur Berlin), Heizgrenze, Bestimmtheit. Nur Tage mit mehr als 2 kWh Heizwärme und Tagesmittel unter 15 °C. Warmwasser-Tagesmittel wird gleitend nachgeführt. Tage, an denen Gas nachgebucht wurde (Gasleser offline / Zählerstand korrigiert), zählen nicht für die Heizlast, weil die Heizwärme dann mehrere Tage enthalten kann.'
+  description: 'Nur lesend, schaltet nichts. Täglich um 23:58: Tagesmittel der Außentemperatur und gelieferte Heizwärme des Tages gehen in die lineare Regression (Heizwärme pro Tag gegen Außentemperatur) ein. Daraus: Heizlast bei -14 °C (Normaußentemperatur Berlin), Heizgrenze, Bestimmtheit. Nur Tage mit mehr als 2 kWh Heizwärme und Tagesmittel unter 15 °C. Warmwasser-Tagesmittel wird gleitend nachgeführt. Tage, an denen Gas nachgebucht wurde (Gasleser offline / Zählerstand korrigiert), zählen nicht für die Heizlast, weil die Heizwärme dann mehrere Tage enthalten kann. Ebenso nicht: Tage, an denen eine Klimaanlage 0,5 kWh oder mehr verbraucht hat (sensor.klimaanlage_energie_heute, optional) oder input_boolean.zusatzheizung_heute eingeschaltet war (z. B. Kaminofen), weil die Therme dann nur einen Teil der Wärme geliefert hat.'
   triggers:
   - at: '23:58:00'
     trigger: time
@@ -844,6 +916,14 @@ automation:
     - condition: state
       entity_id: input_boolean.gaszahler_nachbuchung_heute
       state: 'off'
+    - alias: Keine Zusatzheizung von Hand gemeldet
+      condition: state
+      entity_id: input_boolean.zusatzheizung_heute
+      state: 'off'
+    # Ohne Klimaanlage gibt es den Sensor nicht, dann zählt er als 0 und der Tag wird normal gewertet.
+    - alias: Klimaanlage hat heute nicht mitgeheizt
+      condition: template
+      value_template: '{{ states(''sensor.klimaanlage_energie_heute'')|float(0) < 0.5 }}'
     then:
     - action: input_number.set_value
       data:
@@ -877,5 +957,50 @@ automation:
         entity_id: input_number.heizlast_summe_yy
   - action: input_boolean.turn_off
     target:
-      entity_id: input_boolean.gaszahler_nachbuchung_heute
+      entity_id:
+      - input_boolean.gaszahler_nachbuchung_heute
+      - input_boolean.zusatzheizung_heute
+  mode: single
+- id: heizpaket_tagesbasis_fur_kosten_heute_setzen
+  alias: 'Tagesabschluss: Basis für Kosten heute setzen'
+  description: 'Nur lesend, schaltet nichts. Merkt sich um Mitternacht die Gesamtkosten von Gas und simulierter Wärmepumpe. Die Karte rechnet daraus "Kosten heute" und "Gespart heute" (Gesamtkosten minus Tagesbasis). War Home Assistant um Mitternacht aus oder läuft das Paket zum ersten Mal, wird die Basis beim nächsten Start gesetzt.'
+  triggers:
+  - at: '00:00:00'
+    id: mitternacht
+    trigger: time
+  - event: start
+    id: start
+    trigger: homeassistant
+  conditions:
+  - alias: Um Mitternacht immer, beim Start nur wenn heute noch nicht gelaufen
+    condition: template
+    value_template: >-
+      {{ trigger.id == 'mitternacht'
+         or as_timestamp(this.attributes.last_triggered, 0)|timestamp_custom('%Y-%m-%d') != now().strftime('%Y-%m-%d') }}
+  actions:
+  - alias: Nach einem Neustart erst alle Sensoren rechnen lassen
+    if:
+    - condition: trigger
+      id: start
+    then:
+    - delay:
+        seconds: 30
+  - repeat:
+      for_each:
+      - von: sensor.gas_kosten_gesamt
+        nach: input_number.abschluss_basis_tag_gas
+      - von: sensor.warmepumpe_kosten_mit_pv_gesamt
+        nach: input_number.abschluss_basis_tag_wp_mit_pv
+      - von: sensor.warmepumpe_kosten_ohne_pv_gesamt
+        nach: input_number.abschluss_basis_tag_wp_ohne_pv
+      sequence:
+      - if:
+        - condition: template
+          value_template: '{{ is_number(states(repeat.item.von)) }}'
+        then:
+        - action: input_number.set_value
+          data:
+            value: '{{ states(repeat.item.von)|float(0) }}'
+          target:
+            entity_id: '{{ repeat.item.nach }}'
   mode: single
